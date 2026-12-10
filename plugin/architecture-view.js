@@ -46,6 +46,16 @@ function createArchitectureView(ctx,actions={}){
   // by Escape, Cancelar, a node/document/board/lock change, never by a click on the paper.
   let delNode=null;
   let cam={x:0,y:0,z:1},size="",auto=true,rev=0,dark=true;
+  // Fast gesture frame (0.8.2). While a wide board pans, zooms or drags a node, the image is
+  // painted from a simplified SVG rasterized at FAST_SCALE of the panel and stretched back
+  // (`fit:"fill"`); the camera scales with it, so the composition is identical and only the
+  // decoded pixels shrink. A wheel/zoom burst has no release event: the mode ends with one forced
+  // full revision after FAST_HOLD ms without input. Narrow panels and an active link never use it,
+  // so hit-testing, the link destination and the inspector keep the full frame.
+  const FAST_HOLD=120;      // ms without input before the full frame is requested
+  const FAST_SCALE=.7;      // decoded pixels per panel point while the gesture lasts
+  const FAST_MIN_WIDTH=640; // same boundary as the compact toolbar
+  let fastWide=false,fastActive=false,fastTimer=false,fastSeq=0,fastGen=0;
   const icons=new Map();
   // `refresh` redraws the interface only; `dirty` also repaints the board image. Opening an
   // editor, picking a chip or typing a field never changes the graph, so they use `refresh`.
@@ -87,14 +97,39 @@ function createArchitectureView(ctx,actions={}){
     if(framePending())settleLater();
   }
   function settleStop(){settleGen++;settling=false;settleStep=0;settleRev=-1;}
-  const cancel=()=>{drag=null;preview=null;pan=null;if(link&&link.mode==="drag")link=null;};
+  const cancel=()=>{drag=null;preview=null;pan=null;fastActive=false;if(link&&link.mode==="drag")link=null;};
+  // A gesture renders fast; an idle board does not. `drag.moved` keeps a plain press (selection)
+  // on the full frame: only an actual move simplifies.
+  const fastNow=()=>fastWide&&link===null&&((!!drag&&drag.moved)||!!pan||fastActive);
+  const canTime=()=>{const t=typeof task!=="undefined"?task:null;return !!(t&&typeof t.spawn==="function"&&typeof t.wait==="function");};
+  // One timer at a time. Every input bumps `fastSeq`; when the wait ends with a newer input the
+  // same timer is armed again (never a second one), and with no newer input it forces exactly one
+  // full revision. Closing the view bumps `fastGen` and the stale timer does nothing.
+  function fastArm(){
+    if(fastTimer||!fastWide||!canTime())return;
+    const gen=fastGen,token=fastSeq,t=task;
+    fastTimer=true;
+    t.spawn(async()=>{
+      try{await t.wait(FAST_HOLD/1000);}catch(_){}
+      if(gen!==fastGen)return;
+      if(token!==fastSeq){fastTimer=false;fastArm();return;}
+      fastTimer=false;
+      if(!fastActive)return;   // a release already asked for the full frame
+      fastActive=false;dirty();
+    });
+  }
+  function fastPulse(){
+    if(!fastWide||link!==null||!canTime())return;
+    fastActive=true;fastSeq++;
+    fastArm();
+  }
   function dropLink(){
     if(link&&link.restore!==undefined&&expanded===false)expanded=link.restore;
     link=null;
   }
   function releaseIcons(){for(const id of icons.values())if(id!==null&&id!==undefined)images.Release(id);icons.clear();}
   function reset(){
-    settleStop();frame.reset();releaseIcons();glyphs.release();wasLocked=false;identity=null;doc=null;g=null;cancel();link=null;pan=null;middleDown=false;sel=null;expanded=null;mode="view";formError="";flash="";
+    settleStop();fastGen++;fastTimer=false;fastActive=false;fastSeq=0;frame.reset();releaseIcons();glyphs.release();wasLocked=false;identity=null;doc=null;g=null;cancel();link=null;pan=null;middleDown=false;sel=null;expanded=null;mode="view";formError="";flash="";
     pendingSelect=null;del=null;delNode=null;page=0;size="";auto=true;rev++;
   }
   if(ctx.FocusChanged&&ctx.FocusChanged.Connect)ctx.FocusChanged.Connect(f=>{if(!f){pan=null;middleDown=false;}
@@ -123,6 +158,7 @@ function createArchitectureView(ctx,actions={}){
     // Narrow panels get a second toolbar row and a collapsed inspector; wide ones keep one row
     // and show the inspector card as soon as a node is selected. Nothing takes a fixed column.
     const compact=w<640,top=compact?83:50,bw=w,bh=Math.max(1,h-top);
+    fastWide=bw>=FAST_MIN_WIDTH;
     const ink=ui.hex(C.ink),muted=ui.hex(C.muted);
     const txt=(s,size=12,color=ink,extra={})=>ui.text(s,{size,color,...extra});
     const renderedDoc=doc,fn=f=>view.Handler(e=>{if(identity===key&&doc===renderedDoc){settleRearm();f(e);}});
@@ -136,7 +172,7 @@ function createArchitectureView(ctx,actions={}){
       }
     }
     if(size!==`${bw}/${bh}`){cancel();dropLink();if(auto)fit(true);size=`${bw}/${bh}`;rev++;}
-    function zoom(k,x=bw/2,y=bh/2){cancel();auto=false;const z=clamp(cam.z*k,ZMIN,ZMAX),r=z/cam.z;cam={z,x:x-(x-cam.x)*r,y:y-(y-cam.y)*r};dirty();}
+    function zoom(k,x=bw/2,y=bh/2){cancel();auto=false;const z=clamp(cam.z*k,ZMIN,ZMAX),r=z/cam.z;cam={z,x:x-(x-cam.x)*r,y:y-(y-cam.y)*r};fastPulse();dirty();}
     // A node created from the card arrives with the next document: select and show it there.
     if(pendingSelect!==null&&g){
       const made=g.nodes.find(q=>q.id===pendingSelect);pendingSelect=null;
@@ -469,10 +505,18 @@ function createArchitectureView(ctx,actions={}){
       // drawn as a coarse overview, so its paths are not rebuilt or re-emitted every event.
       // The connect layer is opt-in: without `onConnect` (or while locked) the options carry no
       // `link`, so the image is the legacy one.
-      const linkOpt=canConnect?{all:true,source:link?link.from:null,x:link?link.x:null,y:link?link.y:null,
-        target:link?link.target:null,ok:!!link&&!!link.target&&linkCheck(link.from,link.target)==="ok"}:undefined;
       if(settleRev!==rev){settleRev=rev;settleRearm();}   // a new revision restarts the schedule
-      const image=frame.pick(rev+(dark?"d":"l"),()=>images.FromSvg(art.svg(show,bw,bh,cam,sel,{mini:g,interact:!!drag||(!!link&&link.mode==="drag"),dark,...(linkOpt?{link:linkOpt}:{})})));
+      const fast=fastNow();
+      // Ports are screen-space marks: stretching a small raster would enlarge them, so the fast
+      // frame carries no connect layer. An active link disables `fast` before this point anyway.
+      const linkOpt=canConnect&&!fast?{all:true,source:link?link.from:null,x:link?link.x:null,y:link?link.y:null,
+        target:link?link.target:null,ok:!!link&&!!link.target&&linkCheck(link.from,link.target)==="ok"}:undefined;
+      // The version carries an "f" while fast, so it can never collide with the full frame of the
+      // same revision; the restore is a new revision.
+      const want=rev+(fast?"f":"")+(dark?"d":"l");
+      const fw=fast?Math.max(1,Math.round(bw*FAST_SCALE)):bw,fh=fast?Math.max(1,Math.round(bh*FAST_SCALE)):bh;
+      const fcam=fast?{x:cam.x*FAST_SCALE,y:cam.y*FAST_SCALE,z:cam.z*FAST_SCALE}:cam;
+      const image=frame.pick(want,()=>images.FromSvg(art.svg(show,fw,fh,fcam,sel,{mini:g,interact:!!drag||(!!link&&link.mode==="drag"),dark,fast,...(linkOpt?{link:linkOpt}:{})})));
       // See settleLater: a pending frame gets another render on a finite schedule.
       if(framePending())settleLater();else settleStep=0;
       overlays.unshift(ui.surface({key:"arch-board",w:bw,h:bh,image,fit:"fill",placeholder:ui.hex(C.paper),focusable:true,cursor:pan||(link&&link.mode==="drag")?"grabbing":"grab",
@@ -504,7 +548,8 @@ function createArchitectureView(ctx,actions={}){
           const node=nodeAt(e.x,e.y);
           drag={node,x:e.x,y:e.y,cx:cam.x,cy:cam.y,px:node?node.x:0,py:node?node.y:0};if(node)select(node);
         }),onPointerMove:fn(move),onPointerUp:fn(e=>{
-          if(e.button==="middle"||(middleDown&&(!e.button||e.button==="none"))){middleDown=false;pan=null;return;}
+          if(e.button==="middle"||(middleDown&&(!e.button||e.button==="none"))){middleDown=false;pan=null;fastActive=false;dirty();return;}
+          fastActive=false;   // a release always ends the fast frame, even for a click
           if(link&&link.mode==="drag"){
             // Only the left button drops a link; any other releases it without writing.
             if(e.button&&e.button!=="left"&&e.button!=="none"){dropLink();dirty();return;}
@@ -523,7 +568,7 @@ function createArchitectureView(ctx,actions={}){
           // Ctrl/Cmd/Meta+wheel is inert in the panel (the host consumes it at the app root as a
           // magnify); an unmodified wheel or trackpad pans.
           if(e.mod||e.ctrl||e.meta)return;
-          cancel();auto=false;cam.x-=e.dx;cam.y-=e.dy;dirty();
+          cancel();auto=false;cam.x-=e.dx;cam.y-=e.dy;fastPulse();dirty();
         }),
         onKeyDown:fn(e=>{const k=e.key.toLowerCase(),bare=!e.mod&&!e.ctrl&&!e.meta&&!e.alt;
           // Escape closes the node confirmation first, then the diagram one, before any

@@ -76,7 +76,7 @@ function minimap(g,w,h,cam,sel,simple,dark){
     rect(l,t,r-l,bt-t,1,"none",`stroke="${P.miniView}" stroke-width="1"`);
 }
 function svg(g,w,h,cam,sel,opts){
-  const options=opts||{},mini=options.mini||g,interact=!!options.interact,dark=options.dark!==false;
+  const options=opts||{},fast=!!options.fast,mini=options.mini||g,interact=!!options.interact,dark=options.dark!==false;
   const P=theme.pick(theme.diagram,dark),tones=theme.pick(theme.tones,dark);
   const toneOf=n=>color(n.color,kinds[n.kind][0],dark);
   const used=new Set(),detail=cam.z>=.34;
@@ -109,7 +109,7 @@ function svg(g,w,h,cam,sel,opts){
     const c=color(e.color,e.from===sel||e.to===sel?"cyan":"gray",dark),[x,y]=e.points[e.points.length-1],[dx,dy]=e.endDirection;
     marks+=path(e.path,c,1.7,e.style==="async"||e.style==="dependency"?'stroke-dasharray="6 4"':"")+
       path(`M${x-9*dx-5*dy} ${y-9*dy+5*dx} L${x} ${y} L${x-9*dx+5*dy} ${y-9*dy-5*dx}`,c,2);
-    if(detail&&e.labelAt){
+    if(!fast&&detail&&e.labelAt){
       const [cx,cy]=e.labelAt,label=short(e.label,12,208),lw=measure(label,12)+16;
       pills+=rect(cx-lw/2,cy-10,lw,20,7,P.pill,`stroke="${P.pillStroke}"`)+
         text(label,cx-lw/2+8,cy+4,12,P.pillText,lw);
@@ -119,11 +119,15 @@ function svg(g,w,h,cam,sel,opts){
   for(const n of g.nodes){
     if(!visible(n))continue;
     const {x,y,w:nw,h:nh}=n,c=toneOf(n);
-    marks+=rect(x,y+3,nw,nh,12,P.shadow,P.shadowOpacity===1?"":`fill-opacity="${P.shadowOpacity}"`)+rect(x,y,nw,nh,12,P.card)+
+    // Fast gesture frame: the card, its tone and the selection stroke stay; the drop shadow,
+    // the kind glyph and every detail line are dropped. Text positions do not move, so the
+    // switch back to the full frame does not jump.
+    marks+=(fast?"":rect(x,y+3,nw,nh,12,P.shadow,P.shadowOpacity===1?"":`fill-opacity="${P.shadowOpacity}"`))+
+      rect(x,y,nw,nh,12,P.card)+
       rect(x,y,nw,nh,12,c,`fill-opacity="${P.tint}" stroke="${n.id===sel?P.select:c}" stroke-width="${n.id===sel?3:1.25}"`)+
-      rect(x+10,y+10,26,26,7,c)+path(kinds[n.kind][1],P.glyph,1.7,`transform="translate(${x+13} ${y+13})"`);
+      rect(x+10,y+10,26,26,7,c)+(fast?"":path(kinds[n.kind][1],P.glyph,1.7,`transform="translate(${x+13} ${y+13})"`));
     marks+=text(n.label,x+43,y+29,16,P.title,nw-52);
-    if(detail){
+    if(detail&&!fast){
       lines(n.description,12,nw-22,2).forEach((s,i)=>{marks+=text(s,x+11,y+50+i*14,12,P.desc,nw-22);});
       marks+=text([n.kind.toUpperCase(),n.tech].filter(Boolean).join("  /  "),x+11,y+80,10.5,c,nw-22);
     }
@@ -167,7 +171,7 @@ function svg(g,w,h,cam,sel,opts){
   }
   let step=20*cam.z;while(step<13)step*=2;
   const defs=Array.from(used,id=>`<path id="g${id}" d="${font.chars[id][1]}"/>`).join("");
-  const mm=options.noMini?"":minimap(mini,w,h,cam,sel,interact,dark);
+  const mm=fast||options.noMini?"":minimap(mini,w,h,cam,sel,interact,dark);
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}"><defs>${defs}<pattern id="dots" x="${cam.x%step}" y="${cam.y%step}" width="${step}" height="${step}" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="${P.dots}"/></pattern></defs>${rect(0,0,w,h,0,P.paper)}${rect(0,0,w,h,0,"url(#dots)")}<g transform="translate(${cam.x} ${cam.y}) scale(${cam.z})">${marks}</g>${linkLayer}${mm}</svg>`;
 }
 // The whole diagram at 100%, with its own margin, no camera and no minimap: what a capture or

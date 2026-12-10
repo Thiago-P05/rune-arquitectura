@@ -213,7 +213,7 @@ test("registers architecture_diagram, its own panel and command, and the separat
     const toml=fs.readFileSync(path.join(__dirname,"../plugin/plugin.toml"),"utf8");
     a.match(toml,/id = "rune-arquitectura"/);
     a.match(toml,/name = "Arquitectura"/);
-    a.match(toml,/version = "0\.8\.1"/);
+    a.match(toml,/version = "0\.8\.2"/);
     a.match(toml,/contract = "1\.14"/);
     a.match(toml,/entry = "init\.js"/);
     a.match(toml,/name = "architectures"/);

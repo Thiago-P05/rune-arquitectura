@@ -90,3 +90,30 @@ test("the minimap's static layer is reused across pan and zoom, only its viewpor
   a.equal(cut(a1),cut(a2));
   a.notEqual(a1.slice(a1.lastIndexOf("<rect")),a2.slice(a2.lastIndexOf("<rect")));
 });
+// -------------------------------------------------- fast gesture frame (0.8.2) --
+test("fast is opt-in: the default frame is unchanged and only detail is dropped",()=>{
+  const cam=fit(744,661),count=(s,re)=>(s.match(re)||[]).length;
+  const base=svg(g,744,661,cam,null);
+  a.equal(svg(g,744,661,cam,null,{}),base);
+  a.equal(svg(g,744,661,cam,null,{fast:false}),base);
+  const fast=svg(g,744,661,cam,null,{fast:true});
+  a.ok(fast.length<base.length,{fast:fast.length,base:base.length});
+  a.ok(count(fast,/<rect /g)<count(base,/<rect /g));       // no shadows, no minimap, no label pills
+  a.ok(!fast.includes('fill="#161116"'),"the minimap is not painted");  // P.miniFill (dark)
+  a.ok(fast.includes('fill="#100c10"')&&fast.includes('id="dots"'));     // paper and dots stay
+});
+test("the fast frame keeps cards, titles, the selection ring and edges+arrowheads",()=>{
+  const cam=fit(744,661),base=svg(g,744,661,cam,null);
+  const picked=svg(g,744,661,cam,g.nodes[0].id,{fast:true});
+  a.equal((picked.match(/stroke-width="3"/g)||[]).length,1);
+  a.ok(picked.includes("<use "));
+  const edge=g.edges.find(e=>base.includes(e.path));
+  a.ok(edge);a.ok(picked.includes(edge.path));
+});
+test("the fast frame drops descriptions and the kind/tech line but keeps the title",()=>{
+  const doc=layout.create({nodes:[{id:"a",label:"Nodo",kind:"service",tech:"Go",description:"Una descripción bastante larga"}],edges:[]});
+  const g2=layout.geometry(doc),cam={z:1,x:20,y:20},count=(s,re)=>(s.match(re)||[]).length;
+  const full=svg(g2,744,661,cam,null),fast=svg(g2,744,661,cam,null,{fast:true});
+  a.ok(count(full,/<use /g)>count(fast,/<use /g));
+  a.ok(count(fast,/<use /g)>0);
+});

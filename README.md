@@ -6,16 +6,16 @@ Vista del panel Arquitectura junto al chat.
 
 Panel de mapas de sistema junto al chat, con el tool `architecture_diagram`, el
 comando `/arquitectura` y la UI de la 0.7.3. Esta carpeta es una **fuente nueva y
-autocontenida**, separada del Canvas. La fuente es **0.8.1** y la copia instalada
-coincide con estos archivos; no se afirma que Rune ya se haya recargado para
-activarla. El árbol histórico `extra/opencode-rune-canvas` no se tocó.
+autocontenida**, separada del Canvas. La fuente es **0.8.2** y la copia
+instalada en `plugins/rune-arquitectura` también quedó en la 0.8.2 (instalada, no
+recargada). El árbol histórico `extra/opencode-rune-canvas` no se tocó.
 
 ## Manifiesto
 
 ```toml
 id = "rune-arquitectura"
 name = "Arquitectura"
-version = "0.8.1"
+version = "0.8.2"
 contract = "1.14"
 entry = "init.js"
 stores: architectures, architectureLocks (session), legacyImports (session)
@@ -39,6 +39,28 @@ Se conservan sin cambios de comportamiento el panel `/arquitectura`, el panel
 launcher `architecture`, el tool `architecture_diagram`, el bloqueo por tablero,
 undo/redo, edición, Compartir y Preguntar.
 
+## Modo rápido durante el gesto (0.8.2)
+
+En paneles anchos (los de una sola fila de barra, `>= 640 pt`; en 350 no) el
+tablero se pinta con un frame simplificado mientras se panea, se hace zoom o se
+arrastra un nodo ya movido:
+
+- conserva fondo, grupos, tarjetas, títulos, color/selección y aristas con punta;
+- omite descripción, línea tipo/tecnología, etiquetas de arista, minimapa, sombra,
+  glifo de tipo y la capa de puertos;
+- se rasteriza a 0.7× del panel y la superficie lo estira (`fit:"fill"`), con la
+  cámara escalada igual: la composición es idéntica y el hit-test, la selección y
+  el inspector siguen usando la cámara real.
+
+Un enlace activo (armado o arrastrando) nunca simplifica: el destino y sus puertos
+se ven completos. El modo termina solo: al soltar (incluido el botón medio) y, en
+rueda/zoom, con un único render completo forzado tras 120 ms sin input; nunca
+queda como estado permanente. Cerrar/reabrir el panel invalida el timer pendiente.
+El frame completo vuelve en la revisión siguiente; `frames.js` no cambió.
+
+Medido en el harness aislado (raster por software, scale 1, 60 fps): a 950 pt la
+promoción del frame bajo el gesto bajó ~40–50% y el SVG ~40%. Es una medida de
+laboratorio: no promete FPS ni el mismo valor en GPU, memoria o uso prolongado.
 ## Eliminar diagramas
 
 La barra del panel tiene una papelera junto a la navegación de diagramas
@@ -164,10 +186,16 @@ node --test test/architecture-art.test.js test/architecture-connect-backend.test
   test/architecture-view.test.js
 ```
 
-Resultado de esta unidad: **199 pass, 0 fail** (166 anteriores + 19 de borrado de
-diagramas + 14 de borrado de nodos, entre `architecture-panel.test.js`,
-`architecture-view.test.js` y `architecture-connect-backend.test.js`).
+Resultado de esta unidad: **208 pass, 0 fail** (199 anteriores + 9 del modo rápido).
 `node --check` pasa en los 16 archivos JS de producción.
+
+Cobertura nueva de 0.8.2: 3 pruebas del arte (el frame rápido es opt-in y el
+default queda byte a byte igual; conserva tarjetas, títulos, selección y aristas;
+omite descripción y la línea tipo/tecnología) y 6 de la vista (sólo panel ancho;
+350 sin fast ni timer; enlace activo nunca fast y conserva puertos; press full /
+move fast sin puertos / release full; hit-test con la cámara real sobre el frame
+estirado; reset invalida el timer). El test de la agenda settle que cuenta timers
+ahora contempla el timer único del modo rápido.
 
 Cobertura nueva de migración (Stores/Contracts/Layout falsos, sin host real):
 importa una vez; no pisa local no vacío; contrato inactivo reintenta sin marcar y

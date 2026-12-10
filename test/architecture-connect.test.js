@@ -341,10 +341,15 @@ test("a long wait does not hold up a new revision: an input restarts the schedul
     for(let i=0;i<8;i++){await t.spawned.shift()();h.render();}              // deep into the schedule
     const spent=t.waits.length;a.ok(spent>=8);
     h.key("+");
-    a.equal(t.spawned.length,2);                                             // the old long timer is still out there
+    // The old long timer is still out there, the restarted settle is armed, and 0.8.2 adds its
+    // own fast-frame restore (one timer, kept apart from the settle budget).
+    a.equal(t.spawned.length,3);
     const fires=h.fires.n;await t.spawned.shift()();a.equal(h.fires.n,fires); // ...and does nothing when it wakes
     await t.spawned.shift()();a.equal(t.waits.at(-1),.03);                   // the restarted one waits briefly again
     a.equal(h.fires.n,fires+1);                                              // and it signals
+    await t.spawned.shift()();a.ok(t.waits.at(-1)>=.1);                      // the fast restore keeps its own longer wait
+    a.equal(h.fires.n,fires+2);                                             // one forced full frame, once
+    a.equal(t.spawned.length,0);
   }finally{t.off();}
 });
 

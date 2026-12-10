@@ -1,6 +1,6 @@
 id = "rune-arquitectura"
 name = "Arquitectura"
-version = "0.8.1"
+version = "0.8.2"
 contract = "1.14"
 entry = "init.js"
 description = "Mapas de arquitectura junto al chat."

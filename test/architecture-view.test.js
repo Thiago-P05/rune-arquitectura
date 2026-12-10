@@ -594,3 +594,103 @@ test("la confirmación del nodo mantiene 350/720, claro/oscuro y targets",()=>{
     }
   }
 });
+
+// ------------------------------------------------ fast gesture frame (0.8.2) --
+const widthOf=s=>{const m=/<svg[^>]*width="(\d+)"/.exec(s);return m?Number(m[1]):null;};
+// The camera the view fits on first render, for a board with no manual zoom.
+function frameFor(doc,width,height){
+  const g=arch.geometry(doc),top=width<640?83:50,bw=width,bh=height-top,b=g.bounds;
+  const z=Math.max(.002,Math.min(Math.min((bw-32)/(b.w||1),(bh-76)/(b.h||1)),1.15));
+  return {g,cam:{z,x:(bw-b.w*z)/2-b.x*z,y:(bh-38-b.h*z)/2-b.y*z}};
+}
+function fastTask(){
+  const t={spawned:[],waits:[]};
+  globalThis.task={spawn:f=>{t.spawned.push(f);},wait:async s=>{t.waits.push(s);}};
+  t.off=()=>{delete globalThis.task;};
+  return t;
+}
+test("the fast frame is only for wide panels: one wheel paints it and arms a single restore",async()=>{
+  const t=fastTask();
+  try{
+    const h=host(null,{width:950,height:600});
+    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:100,y:100});
+    const fast=h.render()["arch-board"].image;
+    a.equal(widthOf(fast),Math.round(950*.7));
+    a.equal(t.spawned.length,1);                       // one timer, not one per event
+    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:100,y:100});
+    a.equal(t.spawned.length,1);                       // the same timer is extended
+    const fires=h.fires.n;
+    await t.spawned.shift()();                         // a newer input: it waits again
+    a.equal(t.spawned.length,1);
+    await t.spawned.shift()();                         // quiet: exactly one full revision
+    a.equal(h.fires.n,fires+1);
+    a.equal(widthOf(h.render()["arch-board"].image),950);
+  }finally{t.off();}
+});
+test("a narrow panel never paints fast and never arms the restore",()=>{
+  const t=fastTask();
+  try{
+    const h=host(null,{width:350,height:600});
+    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:100,y:100});
+    a.equal(widthOf(h.render()["arch-board"].image),350);
+    h.render()["arch-zoom-in"].onPress();
+    a.equal(widthOf(h.render()["arch-board"].image),350);
+    a.equal(t.spawned.length,0);
+  }finally{t.off();}
+});
+test("an active link keeps the full frame and its ports; a wheel arms nothing",()=>{
+  const t=fastTask();
+  try{
+    const h=host(null,{width:950,height:600,actions:{onConnect(){}}});
+    h.render()["arch-board"].onKeyDown({key:"ArrowRight"});
+    h.render()["arch-board"].onKeyDown({key:"c"});
+    a.ok(h.render()["arch-board"].image.includes('r="7.5"'));
+    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:100,y:100});
+    const img=h.render()["arch-board"].image;
+    a.equal(widthOf(img),950);
+    a.ok(img.includes('r="7.5"'));
+    a.equal(t.spawned.length,0);
+  }finally{t.off();}
+});
+test("a node press paints full, the move paints fast without ports, the release restores full",()=>{
+  const t=fastTask();
+  try{
+    const doc=arch.create({nodes:[{id:"a",label:"A"}]});
+    const h=host(doc,{width:950,height:600,actions:{onConnect(){}}});
+    const {g,cam}=frameFor(doc,950,600),n=g.nodes[0];
+    const sx=cam.x+(n.x+n.w/2)*cam.z,sy=cam.y+(n.y+n.h/2)*cam.z;
+    h.render()["arch-board"].onPointerDown({x:sx,y:sy,button:"left"});
+    a.equal(widthOf(h.render()["arch-board"].image),950);      // the press keeps the full frame
+    h.render()["arch-board"].onPointerMove({x:sx+20,y:sy+15});
+    const fast=h.render()["arch-board"].image;
+    a.equal(widthOf(fast),Math.round(950*.7));
+    a.ok(!fast.includes('r="7.5"'));                           // no screen-space ports in a stretched raster
+    h.render()["arch-board"].onPointerUp({x:sx+20,y:sy+15,button:"left"});
+    a.equal(widthOf(h.render()["arch-board"].image),950);      // the release restores full
+  }finally{t.off();}
+});
+test("hit-testing uses the live camera while the fast frame is on screen",()=>{
+  const t=fastTask();
+  try{
+    const doc=arch.create({nodes:[{id:"a",label:"A"}]});
+    const h=host(doc,{width:950,height:600,actions:{onConnect(){}}});
+    const {g,cam}=frameFor(doc,950,600),n=g.nodes[0];
+    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:0,x:10,y:10});
+    a.equal(widthOf(h.render()["arch-board"].image),Math.round(950*.7));
+    h.render()["arch-board"].onPointerDown({x:cam.x+(n.x+n.w/2)*cam.z,y:cam.y+(n.y+n.h/2)*cam.z,button:"left"});
+    a.ok(h.render()["arch-inspector"]);                        // the tap lands through the stretched frame
+  }finally{t.off();}
+});
+test("reset invalidates the pending fast restore",async()=>{
+  const t=fastTask();
+  try{
+    const h=host(null,{width:950,height:600});
+    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-1,x:10,y:10});
+    a.equal(t.spawned.length,1);
+    h.model.key="otro";h.render();                             // a new board resets the view
+    const fires=h.fires.n;
+    await t.spawned.shift()();
+    a.equal(h.fires.n,fires);                                  // a stale timer neither signals nor re-arms
+    a.equal(t.spawned.length,0);
+  }finally{t.off();}
+});
