@@ -1,0 +1,12 @@
+{
+  "kind":"diagram","title":"Procesamiento de pedidos",
+  "spec":{"direction":"TB","groups":[{"id":"core","label":"Operaciones","color":"teal"},{"id":"data","label":"Persistencia","color":"purple"}],
+    "nodes":[
+      {"id":"checkout","label":"Checkout","kind":"client","group":"core","description":"Recibe pedidos de la tienda.","tech":"Web","status":"existing"},
+      {"id":"ledger","label":"Libro de pedidos","kind":"database","group":"data","description":"Conserva el historial de cada compra.","tech":"PostgreSQL","status":"existing"},
+      {"id":"orders","label":"Pedidos","kind":"service","group":"core","description":"Valida y coordina el cobro.","tech":"Go","status":"existing"},
+      {"id":"events","label":"Eventos","kind":"queue","group":"data","description":"Entrega cambios confirmados.","tech":"NATS","status":"existing"},
+      {"id":"dispatch","label":"Despacho","kind":"function","group":"core","description":"Prepara la orden de entrega.","tech":"Worker","status":"planned"},
+      {"id":"archive","label":"Archivo","kind":"storage","group":"data","description":"Agrupa comprobantes por mes.","tech":"Objetos","status":"existing"}],
+    "edges":[{"from":"checkout","to":"orders","label":"solicita"},{"from":"orders","to":"dispatch","label":"autoriza"},{"from":"ledger","to":"events","label":"publica","style":"async"},{"from":"events","to":"archive","label":"archiva"},{"from":"orders","to":"archive","label":"registra"}]}
+}

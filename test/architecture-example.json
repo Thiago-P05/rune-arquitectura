@@ -1,0 +1,458 @@
+{
+  "kind": "diagram",
+  "title": "Rune architecture port: plugin pipeline",
+  "spec": {
+    "direction": "LR",
+    "groups": [
+      {
+        "id": "ui",
+        "label": "Rune panel",
+        "description": "Visual designer surface (future unit)",
+        "color": "teal"
+      },
+      {
+        "id": "bridge",
+        "label": "Bridge & RPC",
+        "description": "Panel to plugin boundary (future unit)",
+        "color": "blue"
+      },
+      {
+        "id": "core",
+        "label": "Architecture port",
+        "description": "Ported from Gentle Shell layout.rs and diagram.rs",
+        "color": "purple"
+      },
+      {
+        "id": "tests",
+        "label": "Verification",
+        "description": "Node test runner and fixtures",
+        "color": "green"
+      },
+      {
+        "id": "provenance",
+        "label": "Upstream",
+        "description": "Pinned Gentle Shell source and license",
+        "color": "gray"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "orchestrator",
+        "label": "Orchestrator",
+        "kind": "client",
+        "status": "existing",
+        "description": "Spawns and reviews this unit",
+        "tech": "OpenCode"
+      },
+      {
+        "id": "ui-panel",
+        "label": "Panel shell",
+        "kind": "client",
+        "group": "ui",
+        "status": "planned",
+        "description": "Hosts the architecture view",
+        "color": "teal"
+      },
+      {
+        "id": "ui-canvas",
+        "label": "Canvas",
+        "kind": "client",
+        "group": "ui",
+        "status": "planned",
+        "description": "Draws boxes, groups and edges"
+      },
+      {
+        "id": "ui-inspector",
+        "label": "Inspector",
+        "kind": "client",
+        "group": "ui",
+        "status": "planned",
+        "description": "Shows the selected node"
+      },
+      {
+        "id": "ui-minimap",
+        "label": "Minimap",
+        "kind": "client",
+        "group": "ui",
+        "status": "planned",
+        "description": "Overview of large graphs"
+      },
+      {
+        "id": "panel-bridge",
+        "label": "Panel bridge",
+        "kind": "service",
+        "group": "bridge",
+        "status": "planned",
+        "description": "Calls the plugin API",
+        "tech": "JS"
+      },
+      {
+        "id": "rpc-envelope",
+        "label": "RPC envelope",
+        "kind": "function",
+        "group": "bridge",
+        "status": "risk",
+        "description": "Bounded payload validation"
+      },
+      {
+        "id": "spec-validator",
+        "label": "Spec validator",
+        "kind": "function",
+        "group": "bridge",
+        "status": "planned",
+        "description": "Rejects invalid specs"
+      },
+      {
+        "id": "architecture-model",
+        "label": "architecture-model.js",
+        "kind": "service",
+        "group": "core",
+        "status": "existing",
+        "description": "Parses wire specs into documents",
+        "tech": "Node"
+      },
+      {
+        "id": "architecture-layout",
+        "label": "architecture-layout.js",
+        "kind": "service",
+        "group": "core",
+        "status": "existing",
+        "description": "Computes diagram geometry",
+        "tech": "Node"
+      },
+      {
+        "id": "graph-ranks",
+        "label": "graph ranks",
+        "kind": "function",
+        "group": "core",
+        "status": "existing",
+        "description": "DFS back edges and longest paths"
+      },
+      {
+        "id": "group-bands",
+        "label": "group bands",
+        "kind": "function",
+        "group": "core",
+        "status": "existing",
+        "description": "Chains groups into cross-axis bands"
+      },
+      {
+        "id": "order-sweeps",
+        "label": "order sweeps",
+        "kind": "function",
+        "group": "core",
+        "status": "existing",
+        "description": "Barycenter sweeps plus transpositions"
+      },
+      {
+        "id": "edge-routes",
+        "label": "edge routes",
+        "kind": "function",
+        "group": "core",
+        "status": "existing",
+        "description": "Orthogonal paths through dummies"
+      },
+      {
+        "id": "edge-ports",
+        "label": "edge ports",
+        "kind": "function",
+        "group": "core",
+        "status": "existing",
+        "description": "Spreads handles along a side"
+      },
+      {
+        "id": "route-channels",
+        "label": "route channels",
+        "kind": "function",
+        "group": "core",
+        "status": "existing",
+        "description": "One channel per turning edge"
+      },
+      {
+        "id": "label-placer",
+        "label": "label placer",
+        "kind": "function",
+        "group": "core",
+        "status": "existing",
+        "description": "Slides labels clear of boxes"
+      },
+      {
+        "id": "self-loops",
+        "label": "self loops",
+        "kind": "function",
+        "group": "core",
+        "status": "planned",
+        "description": "Rounded loop above the card"
+      },
+      {
+        "id": "geometry-bounds",
+        "label": "bounds",
+        "kind": "function",
+        "group": "core",
+        "status": "existing",
+        "description": "Union of boxes, paths and labels"
+      },
+      {
+        "id": "fixture",
+        "label": "architecture-example.json",
+        "kind": "storage",
+        "group": "tests",
+        "status": "existing",
+        "description": "This 27 node, 36 edge fixture"
+      },
+      {
+        "id": "model-tests",
+        "label": "model tests",
+        "kind": "function",
+        "group": "tests",
+        "status": "existing",
+        "description": "Parser, limits and edits"
+      },
+      {
+        "id": "layout-tests",
+        "label": "layout tests",
+        "kind": "function",
+        "group": "tests",
+        "status": "existing",
+        "description": "Geometry and invariants"
+      },
+      {
+        "id": "node-runner",
+        "label": "node --test",
+        "kind": "service",
+        "group": "tests",
+        "status": "existing",
+        "description": "Runs the suite"
+      },
+      {
+        "id": "gentle-shell-src",
+        "label": "gentle-shell-gpui",
+        "kind": "external",
+        "group": "provenance",
+        "status": "existing",
+        "description": "Upstream repository at the pinned commit",
+        "tech": "Rust"
+      },
+      {
+        "id": "upstream-layout",
+        "label": "layout.rs",
+        "kind": "storage",
+        "group": "provenance",
+        "status": "existing",
+        "description": "Port source for geometry"
+      },
+      {
+        "id": "upstream-diagram",
+        "label": "diagram.rs",
+        "kind": "storage",
+        "group": "provenance",
+        "status": "existing",
+        "description": "Port source for the spec"
+      },
+      {
+        "id": "mit-license",
+        "label": "MIT + notices",
+        "kind": "note",
+        "group": "provenance",
+        "status": "existing",
+        "description": "Provenance file kept with the port"
+      }
+    ],
+    "edges": [
+      {
+        "from": "orchestrator",
+        "to": "ui-panel",
+        "label": "requests panel"
+      },
+      {
+        "from": "orchestrator",
+        "to": "ui-canvas",
+        "label": "reviews unit",
+        "style": "async"
+      },
+      {
+        "from": "ui-panel",
+        "to": "panel-bridge",
+        "label": "loads doc"
+      },
+      {
+        "from": "ui-canvas",
+        "to": "panel-bridge",
+        "label": "asks geometry"
+      },
+      {
+        "from": "ui-inspector",
+        "to": "panel-bridge",
+        "label": "reads selection",
+        "style": "data"
+      },
+      {
+        "from": "ui-minimap",
+        "to": "ui-canvas",
+        "style": "data"
+      },
+      {
+        "from": "panel-bridge",
+        "to": "rpc-envelope",
+        "label": "sends payload"
+      },
+      {
+        "from": "rpc-envelope",
+        "to": "spec-validator",
+        "label": "normalizes",
+        "style": "dependency"
+      },
+      {
+        "from": "spec-validator",
+        "to": "architecture-model",
+        "label": "validates spec"
+      },
+      {
+        "from": "architecture-model",
+        "to": "spec-validator",
+        "label": "returns readable errors",
+        "style": "async"
+      },
+      {
+        "from": "architecture-model",
+        "to": "architecture-layout",
+        "label": "hands doc"
+      },
+      {
+        "from": "architecture-layout",
+        "to": "graph-ranks",
+        "label": "ranks nodes"
+      },
+      {
+        "from": "graph-ranks",
+        "to": "group-bands",
+        "label": "orders bands"
+      },
+      {
+        "from": "group-bands",
+        "to": "order-sweeps",
+        "label": "fills cells"
+      },
+      {
+        "from": "order-sweeps",
+        "to": "edge-routes",
+        "label": "fixed order"
+      },
+      {
+        "from": "edge-routes",
+        "to": "edge-ports",
+        "label": "spreads ports"
+      },
+      {
+        "from": "edge-routes",
+        "to": "route-channels",
+        "label": "assigns channels"
+      },
+      {
+        "from": "edge-routes",
+        "to": "label-placer",
+        "label": "places labels"
+      },
+      {
+        "from": "architecture-layout",
+        "to": "self-loops",
+        "label": "loops an edge"
+      },
+      {
+        "from": "architecture-layout",
+        "to": "geometry-bounds",
+        "label": "unions boxes"
+      },
+      {
+        "from": "geometry-bounds",
+        "to": "label-placer",
+        "label": "feeds bounds",
+        "style": "data"
+      },
+      {
+        "from": "label-placer",
+        "to": "panel-bridge",
+        "label": "returns geometry",
+        "style": "data"
+      },
+      {
+        "from": "self-loops",
+        "to": "self-loops"
+      },
+      {
+        "from": "mit-license",
+        "to": "architecture-model",
+        "label": "covers port",
+        "style": "dependency"
+      },
+      {
+        "from": "mit-license",
+        "to": "architecture-layout",
+        "label": "covers port",
+        "style": "dependency"
+      },
+      {
+        "from": "gentle-shell-src",
+        "to": "upstream-layout",
+        "label": "pinned source",
+        "style": "data"
+      },
+      {
+        "from": "gentle-shell-src",
+        "to": "upstream-diagram",
+        "label": "pinned source",
+        "style": "data"
+      },
+      {
+        "from": "upstream-layout",
+        "to": "architecture-layout",
+        "label": "ported algorithm",
+        "style": "dependency"
+      },
+      {
+        "from": "upstream-diagram",
+        "to": "architecture-model",
+        "label": "ported parser",
+        "style": "dependency"
+      },
+      {
+        "from": "fixture",
+        "to": "model-tests",
+        "label": "feeds cases",
+        "style": "data"
+      },
+      {
+        "from": "fixture",
+        "to": "layout-tests",
+        "label": "feeds cases",
+        "style": "data"
+      },
+      {
+        "from": "model-tests",
+        "to": "architecture-model",
+        "label": "asserts"
+      },
+      {
+        "from": "layout-tests",
+        "to": "architecture-layout",
+        "label": "asserts"
+      },
+      {
+        "from": "node-runner",
+        "to": "model-tests",
+        "label": "runs"
+      },
+      {
+        "from": "node-runner",
+        "to": "layout-tests",
+        "label": "runs"
+      },
+      {
+        "from": "architecture-model",
+        "to": "geometry-bounds",
+        "label": "bounds input",
+        "style": "dependency"
+      }
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+id = "rune-arquitectura"
+name = "Arquitectura"
+version = "0.8.1"
+contract = "1.14"
+entry = "init.js"
+description = "Mapas de arquitectura junto al chat."
+
+[[stores]]
+name = "architectures"
+
+[[stores]]
+name = "architectureLocks"
+scope = "session"
+
+# Marcas de importación heredada por tablero (una sola escritura por clave).
+[[stores]]
+name = "legacyImports"
+scope = "session"

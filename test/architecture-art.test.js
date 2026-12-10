@@ -1,0 +1,92 @@
+const test=require("node:test"),a=require("node:assert/strict"),crypto=require("node:crypto"),fs=require("node:fs"),path=require("node:path");
+const layout=require("../plugin/architecture-layout.js");
+const {svg,fullSvg,iconSvg}=require("../plugin/architecture-art.js");
+const doc=layout.create(JSON.parse(fs.readFileSync(path.join(__dirname,"architecture-example.json"),"utf8")));
+const g=layout.geometry(doc);
+const fit=(w,h)=>{const b=g.bounds,z=Math.min((w-32)/(b.w||1),(h-76)/(b.h||1));return {z,x:(w-b.w*z)/2-b.x*z,y:(h-38-b.h*z)/2-b.y*z};};
+const hash=s=>crypto.createHash("sha256").update(s).digest("hex").slice(0,16);
+const box=e=>{let l=Infinity,t=Infinity,r=-Infinity,b=-Infinity;for(const [x,y] of e.points){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}return [l,t,r,b];};
+const hits=(e,cam,w,h)=>{const [l,t,r,b]=box(e);const vl=-cam.x/cam.z,vr=(w-cam.x)/cam.z,vt=-cam.y/cam.z,vb=(h-cam.y)/cam.z;return r>=vl-4&&l<=vr+4&&b>=vt-4&&t<=vb+4;};
+
+// 0.4.0 painted the diagram on a blue-black paper (hashes a750053067d76fe1 / 3f1f2d2554205090).
+// Dark now shares the Canvas paper (#100c10, warm cards) and light is a real white, so those
+// goldens moved on purpose; these pin the new rest state of each scheme and the default (dark).
+test("the painted diagram at rest is pinned per scheme (golden hashes)",()=>{
+  a.equal(hash(svg(g,744,661,fit(744,661),null)),"1e0cdc71a2cdf17c");
+  a.equal(hash(svg(g,744,661,fit(744,661),null,{dark:true})),"1e0cdc71a2cdf17c");
+  a.equal(hash(svg(g,350,661,fit(350,661),null)),"a96caa2593dd83fb");
+  a.equal(hash(svg(g,744,661,fit(744,661),null,{dark:false})),"abdb960982f76e11");
+  a.equal(hash(svg(g,350,661,fit(350,661),null,{dark:false})),"d030afe7e6d32f3d");
+});
+test("dark paints the Canvas paper and light paints white; neither leaks into the other",()=>{
+  const dark=svg(g,744,661,fit(744,661),null),light=svg(g,744,661,fit(744,661),null,{dark:false});
+  a.ok(dark.includes('fill="#100c10"')&&dark.includes('fill="#3b3039"'));
+  a.ok(!dark.includes('rx="0" fill="#ffffff"'));
+  a.ok(light.includes('rx="0" fill="#ffffff"')&&light.includes('fill="#ddd6e0"'));
+  for(const dim of ["#100c10","#1d171d","#f6eff5","#191319"])a.ok(!light.includes(dim),dim);
+  for(const bright of ["#72d7c4","#93baff","#baa7fc","#e6d9e2"])a.ok(!light.includes(bright),bright);
+});
+test("the diagram colors have the contrast they need on each paper",()=>{
+  const th=require("../plugin/theme");
+  for(const dark of [true,false]){
+    const P=th.pick(th.diagram,dark),tones=th.pick(th.tones,dark);
+    for(const [name,c] of Object.entries(tones)){
+      const onCard=th.mix(c,P.card,+P.tint),onTag=th.mix(c,P.paper,+P.tagFill);
+      a.ok(th.contrast(c,P.paper)>=3,name+" graphic on paper "+dark);
+      a.ok(th.contrast(c,onCard)>=4.5,name+" kind label on its tinted card "+dark+" "+th.contrast(c,onCard).toFixed(2));
+      a.ok(th.contrast(c,onTag)>=4.5,name+" group label on its tag "+dark+" "+th.contrast(c,onTag).toFixed(2));
+      a.ok(th.contrast(P.glyph,c)>=3,name+" icon glyph on its tile "+dark);
+    }
+    a.ok(th.contrast(P.title,P.card)>=7&&th.contrast(P.desc,P.card)>=7&&th.contrast(P.pillText,P.pill)>=7,"text "+dark);
+    a.ok(th.contrast(P.select,P.card)>=7,"selection ring "+dark);
+    a.ok(th.contrast(P.miniView,P.miniFill)>=3&&th.contrast(P.miniSelect,P.miniFill)>=7,"minimap "+dark);
+  }
+});
+test("fullSvg draws the whole diagram at 100% for a scheme, with no minimap",()=>{
+  const dark=fullSvg(g),light=fullSvg(g,{dark:false});
+  a.equal(dark.width,light.width);a.equal(dark.height,light.height);
+  a.equal(dark.width,Math.ceil(g.bounds.w+64));a.equal(dark.height,Math.ceil(g.bounds.h+64));
+  a.ok(dark.svg.startsWith("<svg ")&&dark.svg.includes('fill="#100c10"')&&light.svg.includes('rx="0" fill="#ffffff"'));
+  a.ok(!dark.svg.includes(" stroke-width=\"1\"/><rect x=\""+(dark.width-136)));      // no minimap frame
+  for(const n of g.nodes)a.ok(dark.svg.includes('<rect x="'+n.x+'" y="'+n.y+'"'),n.id); // every card, even off-screen
+  a.ok(fullSvg(g,{pad:8}).width<dark.width);
+});
+test("iconSvg takes only a kind and a scheme: unknown kinds fall back to the service glyph",()=>{
+  const k=iconSvg("database",true),l=iconSvg("database",false);
+  a.ok(k.startsWith("<svg ")&&k.includes('width="28"')&&k!==l);
+  a.equal(iconSvg("</svg><image/>",true),iconSvg("service",true));
+  a.ok(!iconSvg('"><script>',false).includes("script"));
+});
+
+test("edges outside the viewport are culled; visible ones keep their exact path",()=>{
+  const target=g.nodes[10];
+  const cam={z:1.5,x:372-(target.x+target.w/2)*1.5,y:330-(target.y+target.h/2)*1.5};
+  const out=svg(g,744,661,cam,null);
+  const outEdge=g.edges.find(e=>{const [l,t,r,b]=box(e);const vl=-cam.x/cam.z,vr=(744-cam.x)/cam.z,vt=-cam.y/cam.z,vb=(661-cam.y)/cam.z;return !(r>=vl-4&&l<=vr+4&&b>=vt-4&&t<=vb+4);});
+  const inEdge=g.edges.find(e=>hits(e,cam,744,661));
+  a.ok(outEdge&&inEdge);
+  a.ok(out.includes(inEdge.path));
+  const full=svg(g,744,661,fit(744,661),null);
+  // The edge path survives only once, in the minimap: the main board culled it.
+  const count=(s,p)=>s.split(p).length-1;
+  a.equal(count(full,outEdge.path),2);
+  a.equal(count(out,outEdge.path),1);
+  a.ok(out.length<full.length,{zoom:out.length,fit:full.length});
+});
+
+test("during interaction the minimap is a smaller coarse overview, the board stays intact",()=>{
+  const cam=fit(744,661);
+  const full=svg(g,744,661,cam,null);
+  const moving=svg(g,744,661,cam,null,{interact:true});
+  a.ok(moving.length<full.length,{full:full.length,moving:moving.length});
+  a.ok(moving.includes('<rect x="'+g.nodes[10].x+'"')); // main card still there
+});
+
+test("the minimap's static layer is reused across pan and zoom, only its viewport rect moves",()=>{
+  const a1=svg(g,744,661,{x:0,y:0,z:1},null),a2=svg(g,744,661,{x:-210,y:-90,z:.8},null);
+  const from=s=>s.indexOf('<rect x="608" y="580"');
+  const cut=s=>s.slice(from(s),s.lastIndexOf("<rect"));
+  a.ok(from(a1)>0&&from(a2)>0);
+  a.equal(cut(a1),cut(a2));
+  a.notEqual(a1.slice(a1.lastIndexOf("<rect")),a2.slice(a2.lastIndexOf("<rect")));
+});

@@ -1,0 +1,30 @@
+{
+  "kind": "diagram",
+  "title": "Pedidos (ejemplo sintético)",
+  "spec": {
+    "direction": "LR",
+    "groups": [
+      { "id": "borde", "label": "Borde", "description": "Entrada del comprador.", "color": "teal" },
+      { "id": "nucleo", "label": "Núcleo", "description": "Reglas y coordinación del pedido.", "color": "purple" },
+      { "id": "datos", "label": "Datos", "description": "Persistencia y eventos.", "color": "blue" }
+    ],
+    "nodes": [
+      { "id": "web", "label": "Web", "kind": "client", "group": "borde", "tech": "React", "description": "Atiende al comprador." },
+      { "id": "api", "label": "API", "kind": "service", "group": "nucleo", "tech": "Node", "description": "Valida y coordina el pedido." },
+      { "id": "pago", "label": "Pagos", "kind": "external", "group": "nucleo", "status": "risk", "description": "Autoriza el cobro." },
+      { "id": "worker", "label": "Worker", "kind": "function", "group": "nucleo", "status": "planned", "description": "Prepara la entrega." },
+      { "id": "db", "label": "Pedidos", "kind": "database", "group": "datos", "tech": "PostgreSQL", "description": "Guarda el historial." },
+      { "id": "cola", "label": "Cola", "kind": "queue", "group": "datos", "tech": "NATS", "description": "Entrega eventos confirmados." },
+      { "id": "cache", "label": "Caché", "kind": "cache", "group": "datos", "status": "planned", "description": "Acelera lecturas." }
+    ],
+    "edges": [
+      { "from": "web", "to": "api", "label": "llama", "style": "sync" },
+      { "from": "api", "to": "pago", "label": "autoriza", "style": "sync" },
+      { "from": "api", "to": "db", "label": "escribe", "style": "data" },
+      { "from": "api", "to": "cola", "label": "publica", "style": "async" },
+      { "from": "cola", "to": "worker", "label": "entrega", "style": "async" },
+      { "from": "worker", "to": "db", "label": "archiva", "style": "data" },
+      { "from": "worker", "to": "cache", "label": "calienta", "style": "async" }
+    ]
+  }
+}
