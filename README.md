@@ -1,9 +1,14 @@
+![Arquitectura en Rune](docs/arquitectura-preview.jpg)
+
+Vista del panel Arquitectura junto al chat.
+
 # rune-arquitectura — Arquitectura (extensión local de Rune)
 
 Panel de mapas de sistema junto al chat, con el tool `architecture_diagram`, el
 comando `/arquitectura` y la UI de la 0.7.3. Esta carpeta es una **fuente nueva y
-autocontenida**, separada del Canvas. No está instalada ni empaquetada. El árbol
-histórico `extra/opencode-rune-canvas` no se tocó.
+autocontenida**, separada del Canvas. La fuente es **0.8.1** y la copia instalada
+coincide con estos archivos; no se afirma que Rune ya se haya recargado para
+activarla. El árbol histórico `extra/opencode-rune-canvas` no se tocó.
 
 ## Manifiesto
 
