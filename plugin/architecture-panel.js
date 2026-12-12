@@ -995,7 +995,7 @@ module.exports = function create(ctx) {
     if (!registered) throw new Error(TOOL + ": the host did not register the MCP tool");
     ctx.AddCommand({ id: "architecture", title: "Abrir Arquitectura", slash: { name: "arquitectura" }, run: () => layout.OpenPanel(PANEL) });
     ctx.AddPanel({
-        id: PANEL, title: "Arquitectura", description: "Mapas de sistemas junto al chat",
+        id: PANEL, title: "Arquitectura", icon: "arquitectura",
         launcher: true, width: 760,
         onClose: () => { panel.open = false; panel.state = "closed"; rendered = null; view.reset(); },
         render: (target, props) => {
