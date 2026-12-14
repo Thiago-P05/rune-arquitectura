@@ -353,16 +353,16 @@ test("an in-progress node drag is dropped when the lock lands and writes nothing
 // --------------------------------------------------------------------- theme --
 test("the diagram follows Theme.IsDark; a Changed signal repaints; a missing service falls back",()=>{
   let h=host(null,{width:950});h.render();
-  const dark=h.boards().pop();a.ok(dark.includes('fill="#100c10"')&&!dark.includes('fill="#ffffff"/>'));
+  const dark=h.boards().pop();a.ok(dark.includes('fill="#000000"')&&!dark.includes('fill="#ffffff"/>'));
   h.theme.dark=false;h.theme.handlers.forEach(f=>f());a.ok(h.fires.n>0);
   h.render();const light=h.boards().pop();a.ok(light.includes('<rect x="0" y="0" width="950" height="450" rx="0" fill="#ffffff"'));
   h=host(null,{width:950,noTheme:true,viewDark:false});h.render();a.ok(h.boards().pop().includes('width="950" height="450" rx="0" fill="#ffffff"'));
-  h=host(null,{width:950,noTheme:true});h.render();a.ok(h.boards().pop().includes('width="950" height="450" rx="0" fill="#100c10"'));
+  h=host(null,{width:950,noTheme:true});h.render();a.ok(h.boards().pop().includes('width="950" height="450" rx="0" fill="#000000"'));
 });
 test("flipping the scheme never reuses the other scheme's minimap or chrome colors",()=>{
   const g=arch.geometry(arch.create({nodes:[{id:"a",label:"A"},{id:"b",label:"B"}],edges:[{from:"a",to:"b"}]}));
   const cam={x:0,y:0,z:1},d1=art.svg(g,500,400,cam,null),l1=art.svg(g,500,400,cam,null,{dark:false}),d2=art.svg(g,500,400,cam,null);
-  a.equal(d1,d2);a.notEqual(d1,l1);a.ok(l1.includes('#f6f3f7')&&!d2.includes('#f6f3f7'));
+  a.equal(d1,d2);a.notEqual(d1,l1);a.ok(l1.includes('#f6f6f6')&&!d2.includes('#f6f6f6'));
 });
 
 // ------------------------------------------------------------------- delete --
@@ -692,5 +692,36 @@ test("reset invalidates the pending fast restore",async()=>{
     await t.spawned.shift()();
     a.equal(h.fires.n,fires);                                  // a stale timer neither signals nor re-arms
     a.equal(t.spawned.length,0);
+  }finally{t.off();}
+});
+test("pan keeps a visible backing picture without editing or crossing boards",()=>{
+  const h=host(), first=h.render();
+  a.equal(first["arch-frame"],undefined);
+  first["arch-board"].onScroll({dx:13,dy:17});
+  const moved=h.render();
+  a.notEqual(moved["arch-board"].image,first["arch-board"].image);
+  a.equal(moved["arch-frame"].image,first["arch-board"].image);
+  a.equal(moved["arch-board"].placeholder,"#00000000");
+  a.equal(h.edits.length,0);
+  h.model.key="other";
+  a.equal(h.render()["arch-frame"],undefined);
+});
+
+test("46% display zoom preserves readable detail while the raster is reduced",async()=>{
+  const t=fastTask();
+  try{
+    const h=host(arch.create({nodes:[{id:"a",label:"Nodo",description:"Detalle visible",tech:"Go"}]}),{width:950,height:600});
+    h.render()["arch-zoom"].onPress();
+    for(let i=0;i<3;i++)h.render()["arch-zoom-out"].onPress();
+    const moving=h.render(), raster=moving["arch-board"].image;
+    a.equal(moving["arch-zoom"].text,"46%");
+    a.equal(widthOf(raster),665);
+    await t.spawned.shift()();
+    await t.spawned.shift()();
+    const full=h.render()["arch-board"].image;
+    a.equal(widthOf(full),950);
+    const glyphs=s=>(s.match(/<use /g)||[]).length;
+    a.ok(glyphs(full)>10);
+    a.equal(glyphs(raster),glyphs(full));
   }finally{t.off();}
 });

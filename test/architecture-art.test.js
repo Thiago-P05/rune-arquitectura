@@ -9,22 +9,22 @@ const box=e=>{let l=Infinity,t=Infinity,r=-Infinity,b=-Infinity;for(const [x,y] 
 const hits=(e,cam,w,h)=>{const [l,t,r,b]=box(e);const vl=-cam.x/cam.z,vr=(w-cam.x)/cam.z,vt=-cam.y/cam.z,vb=(h-cam.y)/cam.z;return r>=vl-4&&l<=vr+4&&b>=vt-4&&t<=vb+4;};
 
 // 0.4.0 painted the diagram on a blue-black paper (hashes a750053067d76fe1 / 3f1f2d2554205090).
-// Dark now shares the Canvas paper (#100c10, warm cards) and light is a real white, so those
+// Dark shares the Canvas paper (#000000, neutral cards) and light is a real white, so those
 // goldens moved on purpose; these pin the new rest state of each scheme and the default (dark).
 test("the painted diagram at rest is pinned per scheme (golden hashes)",()=>{
-  a.equal(hash(svg(g,744,661,fit(744,661),null)),"1e0cdc71a2cdf17c");
-  a.equal(hash(svg(g,744,661,fit(744,661),null,{dark:true})),"1e0cdc71a2cdf17c");
-  a.equal(hash(svg(g,350,661,fit(350,661),null)),"a96caa2593dd83fb");
-  a.equal(hash(svg(g,744,661,fit(744,661),null,{dark:false})),"abdb960982f76e11");
-  a.equal(hash(svg(g,350,661,fit(350,661),null,{dark:false})),"d030afe7e6d32f3d");
+  a.equal(hash(svg(g,744,661,fit(744,661),null)),"0d4502f6d58b7d68");
+  a.equal(hash(svg(g,744,661,fit(744,661),null,{dark:true})),"0d4502f6d58b7d68");
+  a.equal(hash(svg(g,350,661,fit(350,661),null)),"b45aa2a185fd5848");
+  a.equal(hash(svg(g,744,661,fit(744,661),null,{dark:false})),"86dd16f6905292c1");
+  a.equal(hash(svg(g,350,661,fit(350,661),null,{dark:false})),"be51a4198836b00a");
 });
 test("dark paints the Canvas paper and light paints white; neither leaks into the other",()=>{
   const dark=svg(g,744,661,fit(744,661),null),light=svg(g,744,661,fit(744,661),null,{dark:false});
-  a.ok(dark.includes('fill="#100c10"')&&dark.includes('fill="#3b3039"'));
+  a.ok(dark.includes('fill="#000000"')&&dark.includes('fill="#303030"'));
   a.ok(!dark.includes('rx="0" fill="#ffffff"'));
-  a.ok(light.includes('rx="0" fill="#ffffff"')&&light.includes('fill="#ddd6e0"'));
-  for(const dim of ["#100c10","#1d171d","#f6eff5","#191319"])a.ok(!light.includes(dim),dim);
-  for(const bright of ["#72d7c4","#93baff","#baa7fc","#e6d9e2"])a.ok(!light.includes(bright),bright);
+  a.ok(light.includes('rx="0" fill="#ffffff"')&&light.includes('fill="#dddddd"'));
+  for(const dim of ["#000000","#1a1a1a","#fafafa","#161616"])a.ok(!light.includes(dim),dim);
+  for(const bright of ["#72d7c4","#93baff","#baa7fc","#dedede"])a.ok(!light.includes(bright),bright);
 });
 test("the diagram colors have the contrast they need on each paper",()=>{
   const th=require("../plugin/theme");
@@ -46,7 +46,7 @@ test("fullSvg draws the whole diagram at 100% for a scheme, with no minimap",()=
   const dark=fullSvg(g),light=fullSvg(g,{dark:false});
   a.equal(dark.width,light.width);a.equal(dark.height,light.height);
   a.equal(dark.width,Math.ceil(g.bounds.w+64));a.equal(dark.height,Math.ceil(g.bounds.h+64));
-  a.ok(dark.svg.startsWith("<svg ")&&dark.svg.includes('fill="#100c10"')&&light.svg.includes('rx="0" fill="#ffffff"'));
+  a.ok(dark.svg.startsWith("<svg ")&&dark.svg.includes('fill="#000000"')&&light.svg.includes('rx="0" fill="#ffffff"'));
   a.ok(!dark.svg.includes(" stroke-width=\"1\"/><rect x=\""+(dark.width-136)));      // no minimap frame
   for(const n of g.nodes)a.ok(dark.svg.includes('<rect x="'+n.x+'" y="'+n.y+'"'),n.id); // every card, even off-screen
   a.ok(fullSvg(g,{pad:8}).width<dark.width);
@@ -91,16 +91,16 @@ test("the minimap's static layer is reused across pan and zoom, only its viewpor
   a.notEqual(a1.slice(a1.lastIndexOf("<rect")),a2.slice(a2.lastIndexOf("<rect")));
 });
 // -------------------------------------------------- fast gesture frame (0.8.2) --
-test("fast is opt-in: the default frame is unchanged and only detail is dropped",()=>{
+test("fast is opt-in: the default frame is unchanged and decorations are dropped",()=>{
   const cam=fit(744,661),count=(s,re)=>(s.match(re)||[]).length;
   const base=svg(g,744,661,cam,null);
   a.equal(svg(g,744,661,cam,null,{}),base);
   a.equal(svg(g,744,661,cam,null,{fast:false}),base);
   const fast=svg(g,744,661,cam,null,{fast:true});
   a.ok(fast.length<base.length,{fast:fast.length,base:base.length});
-  a.ok(count(fast,/<rect /g)<count(base,/<rect /g));       // no shadows, no minimap, no label pills
-  a.ok(!fast.includes('fill="#161116"'),"the minimap is not painted");  // P.miniFill (dark)
-  a.ok(fast.includes('fill="#100c10"')&&fast.includes('id="dots"'));     // paper and dots stay
+  a.ok(count(fast,/<rect /g)<count(base,/<rect /g));       // no shadows or minimap
+  a.ok(base.includes('width="124" height="69"')&&!fast.includes('width="124" height="69"'),"the minimap is not painted");
+  a.ok(fast.includes('fill="#000000"')&&fast.includes('id="dots"'));     // paper and dots stay
 });
 test("the fast frame keeps cards, titles, the selection ring and edges+arrowheads",()=>{
   const cam=fit(744,661),base=svg(g,744,661,cam,null);
@@ -110,10 +110,12 @@ test("the fast frame keeps cards, titles, the selection ring and edges+arrowhead
   const edge=g.edges.find(e=>base.includes(e.path));
   a.ok(edge);a.ok(picked.includes(edge.path));
 });
-test("the fast frame drops descriptions and the kind/tech line but keeps the title",()=>{
+test("the fast frame retains descriptions, kind and tech at the visible zoom",()=>{
   const doc=layout.create({nodes:[{id:"a",label:"Nodo",kind:"service",tech:"Go",description:"Una descripción bastante larga"}],edges:[]});
   const g2=layout.geometry(doc),cam={z:1,x:20,y:20},count=(s,re)=>(s.match(re)||[]).length;
   const full=svg(g2,744,661,cam,null),fast=svg(g2,744,661,cam,null,{fast:true});
-  a.ok(count(full,/<use /g)>count(fast,/<use /g));
+  a.equal(count(full,/<use /g),count(fast,/<use /g));
+  const reduced=svg(g2,520,463,{...cam,z:.315},null,{fast:true,displayZoom:.45});
+  a.equal(count(full,/<use /g),count(reduced,/<use /g));
   a.ok(count(fast,/<use /g)>0);
 });

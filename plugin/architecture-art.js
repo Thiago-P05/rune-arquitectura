@@ -79,7 +79,7 @@ function svg(g,w,h,cam,sel,opts){
   const options=opts||{},fast=!!options.fast,mini=options.mini||g,interact=!!options.interact,dark=options.dark!==false;
   const P=theme.pick(theme.diagram,dark),tones=theme.pick(theme.tones,dark);
   const toneOf=n=>color(n.color,kinds[n.kind][0],dark);
-  const used=new Set(),detail=cam.z>=.34;
+  const used=new Set(),detail=(options.displayZoom??cam.z)>=.34;
   // Conservative document-space viewport: an edge or card wholly outside it cannot paint.
   const vl=-cam.x/cam.z,vt=-cam.y/cam.z,vr=(w-cam.x)/cam.z,vb=(h-cam.y)/cam.z,PAD=4;
   const edgeVisible=e=>{
@@ -109,7 +109,7 @@ function svg(g,w,h,cam,sel,opts){
     const c=color(e.color,e.from===sel||e.to===sel?"cyan":"gray",dark),[x,y]=e.points[e.points.length-1],[dx,dy]=e.endDirection;
     marks+=path(e.path,c,1.7,e.style==="async"||e.style==="dependency"?'stroke-dasharray="6 4"':"")+
       path(`M${x-9*dx-5*dy} ${y-9*dy+5*dx} L${x} ${y} L${x-9*dx+5*dy} ${y-9*dy-5*dx}`,c,2);
-    if(!fast&&detail&&e.labelAt){
+    if(detail&&e.labelAt){
       const [cx,cy]=e.labelAt,label=short(e.label,12,208),lw=measure(label,12)+16;
       pills+=rect(cx-lw/2,cy-10,lw,20,7,P.pill,`stroke="${P.pillStroke}"`)+
         text(label,cx-lw/2+8,cy+4,12,P.pillText,lw);
@@ -120,14 +120,14 @@ function svg(g,w,h,cam,sel,opts){
     if(!visible(n))continue;
     const {x,y,w:nw,h:nh}=n,c=toneOf(n);
     // Fast gesture frame: the card, its tone and the selection stroke stay; the drop shadow,
-    // the kind glyph and every detail line are dropped. Text positions do not move, so the
+    // and kind glyph are dropped, but readable text stays. Text positions do not move, so the
     // switch back to the full frame does not jump.
     marks+=(fast?"":rect(x,y+3,nw,nh,12,P.shadow,P.shadowOpacity===1?"":`fill-opacity="${P.shadowOpacity}"`))+
       rect(x,y,nw,nh,12,P.card)+
       rect(x,y,nw,nh,12,c,`fill-opacity="${P.tint}" stroke="${n.id===sel?P.select:c}" stroke-width="${n.id===sel?3:1.25}"`)+
       rect(x+10,y+10,26,26,7,c)+(fast?"":path(kinds[n.kind][1],P.glyph,1.7,`transform="translate(${x+13} ${y+13})"`));
     marks+=text(n.label,x+43,y+29,16,P.title,nw-52);
-    if(detail&&!fast){
+    if(detail){
       lines(n.description,12,nw-22,2).forEach((s,i)=>{marks+=text(s,x+11,y+50+i*14,12,P.desc,nw-22);});
       marks+=text([n.kind.toUpperCase(),n.tech].filter(Boolean).join("  /  "),x+11,y+80,10.5,c,nw-22);
     }

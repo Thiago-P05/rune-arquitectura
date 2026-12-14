@@ -516,10 +516,10 @@ function createArchitectureView(ctx,actions={}){
       const want=rev+(fast?"f":"")+(dark?"d":"l");
       const fw=fast?Math.max(1,Math.round(bw*FAST_SCALE)):bw,fh=fast?Math.max(1,Math.round(bh*FAST_SCALE)):bh;
       const fcam=fast?{x:cam.x*FAST_SCALE,y:cam.y*FAST_SCALE,z:cam.z*FAST_SCALE}:cam;
-      const image=frame.pick(want,()=>images.FromSvg(art.svg(show,fw,fh,fcam,sel,{mini:g,interact:!!drag||(!!link&&link.mode==="drag"),dark,fast,...(linkOpt?{link:linkOpt}:{})})));
+      const image=frame.pick(want,()=>images.FromSvg(art.svg(show,fw,fh,fcam,sel,{mini:g,interact:!!drag||(!!link&&link.mode==="drag"),dark,fast,displayZoom:cam.z,...(linkOpt?{link:linkOpt}:{})})));
       // See settleLater: a pending frame gets another render on a finite schedule.
       if(framePending())settleLater();else settleStep=0;
-      overlays.unshift(ui.surface({key:"arch-board",w:bw,h:bh,image,fit:"fill",placeholder:ui.hex(C.paper),focusable:true,cursor:pan||(link&&link.mode==="drag")?"grabbing":"grab",
+      overlays.unshift(ui.surface({key:"arch-board",w:bw,h:bh,image,fit:"fill",placeholder:ui.hex("#00000000"),focusable:true,cursor:pan||(link&&link.mode==="drag")?"grabbing":"grab",
         label:"Mapa de arquitectura. Flecha derecha o izquierda: seleccionar nodo. Intro: editar. C: conectar. F: ajustar. Más o menos: zoom.",
         onPointerDown:fn(e=>{
           // A held middle button is a temporary Mano: it pans only, over a card or the paper,
@@ -590,6 +590,8 @@ function createArchitectureView(ctx,actions={}){
           else if(k==="enter"&&picked&&canEdit&&mode==="view")startEdit(picked);
           else if(k==="+"||k==="=")zoom(ZSTEP);else if(k==="-")zoom(1/ZSTEP);
           else if(k==="f"){cancel();fit(false);auto=false;dirty();}})}));
+      // The surface owns input. Its previous opaque raster covers first-paint upload gaps.
+      if(frame.previous!=null)overlays.unshift(ui.image({key:"arch-frame",image:frame.previous,w:bw,h:bh,fit:"fill",pin:{left:0,top:0}}));
     }else{
       overlays.unshift(ui.col({pad:20,gap:10,w:Math.max(1,bw-24)},[txt("Todavía no hay diagramas",18,ink),
         txt(canCreate?"Agregá un primer nodo o pedile al agente un mapa de arquitectura.":"Pedile al agente un mapa de arquitectura para este proyecto.",13,muted),

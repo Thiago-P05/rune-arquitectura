@@ -64,7 +64,7 @@ LOCAL = [{
 # One filled rectangle in the Canvas document format (values from canvas-style.shapeStyle("rect", DEFAULTS)).
 DRAWING = [{"ink": "#e6a5cc", "width": 3, "opacity": 1, "fill": "#5a7d72", "fillStyle": "solid",
             "type": "rect", "p": [[60, 80], [360, 280]]}]
-PAPER = (16, 12, 16)
+PAPER = (0, 0, 0)
 TILE = {"client": (147, 186, 255), "service": (114, 215, 196)}
 PINE = (90, 125, 114)
 RESULTS = []
