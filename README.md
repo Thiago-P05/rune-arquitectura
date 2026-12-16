@@ -6,16 +6,17 @@ Vista del panel Arquitectura junto al chat.
 
 Panel de mapas de sistema junto al chat, con el tool `architecture_diagram`, el
 comando `/arquitectura` y la UI de la 0.7.3. Esta carpeta es una **fuente nueva y
-autocontenida**, separada del Canvas. La fuente es **0.8.3**. El fondo oscuro es negro y la interfaz usa grises neutros. El panel conserva la imagen anterior debajo de la nueva durante el repintado de cuadros opacos.
+autocontenida**, separada del Canvas. La fuente es **0.8.4**. El fondo oscuro es negro y la interfaz usa grises neutros. El panel conserva la imagen anterior debajo de la nueva durante el repintado de cuadros opacos.
 
 ## Manifiesto
 
 ```toml
 id = "rune-arquitectura"
 name = "Arquitectura"
-version = "0.8.3"
+version = "0.8.4"
 contract = "1.14"
 entry = "init.js"
+capabilities = ["workspace-write"]
 stores: architectures, architectureLocks (session), legacyImports (session)
 ```
 
@@ -37,24 +38,24 @@ Se conservan sin cambios de comportamiento el panel `/arquitectura`, el panel
 launcher `architecture`, el tool `architecture_diagram`, el bloqueo por tablero,
 undo/redo, edición, Compartir y Preguntar.
 
-## Modo rápido durante el gesto (0.8.3)
+## Gestos en OpenCode Dev (0.8.4)
 
-En paneles anchos (los de una sola fila de barra, `>= 640 pt`; en 350 no) el
-tablero se pinta con un frame simplificado mientras se panea, se hace zoom o se
-arrastra un nodo ya movido:
-
-- conserva fondo, grupos, tarjetas, títulos, color/selección y aristas con punta;
-- conserva descripciones, tipo, tecnología y etiquetas según el zoom visible;
-- omite minimapa, sombra, glifo de tipo y la capa de puertos;
-- se rasteriza a 0.7× del panel y la superficie lo estira (`fit:"fill"`), con la
-  cámara escalada igual: la composición es idéntica y el hit-test, la selección y
-  el inspector siguen usando la cámara real.
-
-Un enlace activo (armado o arrastrando) nunca simplifica: el destino y sus puertos
-se ven completos. El modo termina solo: al soltar (incluido el botón medio) y, en
-rueda/zoom, con un único render completo forzado tras 120 ms sin input; nunca
-queda como estado permanente. Cerrar/reabrir el panel invalida el timer pendiente.
-El frame completo vuelve en la revisión siguiente.
+- **Paneo** (rueda/trackpad, botón medio o arrastre sobre papel): mueve el último bitmap decodificado
+  (`arch-preview`, mismo `w/h` del panel) con solo cambiar su `pin`; no rasteriza SVG por evento.
+  Al soltar o tras 120 ms sin input pide un frame completo en la cámara final. El hit-test y el
+  inspector siempre usan la cámara viva.
+- **Zoom (+/− y Ajustar)** y **arrastre de nodo**: usan un ráster transitorio simplificado con un
+  presupuesto de ~90 000 px lógicos (escala 0.25–0.7, antes 0.7 fijo). Conserva fondo, grupos,
+  tarjetas, título, color/selección y aristas; omite minimapa, sombra, glifo de tipo y la capa de
+  conexión salvo durante un enlace. Al soltar o tras 120 ms sin input vuelve el frame completo.
+- **Enlaces**: durante arrastre/armado la capa de conexión también se dibuja en frames fast, con
+  las marcas de pantalla y el puntero libre escalados por `linkScale`/`fscale` para que los puertos,
+  la flecha y la línea se vean del mismo tamaño que en el frame completo. Si se suelta sobre un
+  destino válido se usan las coordenadas reales de la entrada.
+- **Paneles angostos** (`< 640 pt`): sin ráster reducido; el paneo igual usa el preview si el host
+  ofrece timers, y zoom/drag piden directamente frames completos.
+- **Respaldo**: al perder foco, cerrar/cambiar de tablero o liberar sin arrastre se invalida
+  cualquier burst y se restaura el frame completo; sin `task.spawn/wait` se pide full de inmediato.
 
 ## Eliminar diagramas
 

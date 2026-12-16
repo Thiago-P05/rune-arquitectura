@@ -128,7 +128,7 @@ test("the legacy SVG is byte-identical when the connect option is not enabled",(
   a.ok(art.svg(g,500,400,cam,null,{link:{all:true,source:null,x:null,y:null,target:null,ok:false}}).includes(PORT));
 });
 test("dragging from a port to another card calls onConnect once, previews the link and moves nothing",()=>{
-  const h=host(LR),before=JSON.stringify(h.model.doc);
+  const h=host(LR,{width:600}),before=JSON.stringify(h.model.doc); // narrow: full-resolution link SVGs
   const [px,py]=h.port("a"),[cx,cy]=h.center("c"),base=h.image();
   h.down(px+3,py);h.move(px+40,py+10);
   const early=h.image();a.ok(early.includes(LINE)&&!early.includes('fill-opacity=".1"'));   // dashed line, nothing highlighted yet
@@ -142,7 +142,7 @@ test("dragging from a port to another card calls onConnect once, previews the li
   h.up(cx-30,cy);a.equal(h.connects.length,1);                                // a repeated release cannot send twice
 });
 test("a valid destination snaps the line to the card entry and turns solid; an invalid one stays dashed and red",()=>{
-  const h=host(LR),[px,py]=h.port("a");
+  const h=host(LR,{width:600}),[px,py]=h.port("a"); // narrow: full-resolution link SVGs
   h.down(px+2,py);h.move(px+30,py+30);
   const [cx,cy]=h.center("c");h.move(cx,cy);
   const ok=h.image(),entry=h.screen(arch.entryOf(h.node("c"),"LR"));
@@ -507,4 +507,15 @@ test("handle, line and highlight contrast with the paper and the card in both th
     const g=arch.geometry(LR),s=art.svg(g,600,400,{x:0,y:0,z:1},"a",{dark,link:{all:true,source:"a",x:300,y:200,target:"c",ok:false}});
     a.ok(s.includes(P.select)&&s.includes(tones.red));
   }
+});
+
+test("a fast link drag over empty paper scales the free pointer and keeps marks at screen size",()=>{
+  const h=host(LR); // 720x500: wide enough for fast frames
+  const scale=Math.max(.25,Math.min(.7,Math.sqrt(90000/(720*450))));
+  const [px,py]=h.port("a"),[tx,ty]=[px+40,py+10];
+  h.down(px+2,py);h.move(tx,ty);
+  const img=h.image();
+  a.ok(img.includes("L"+(tx*scale)+" "+(ty*scale)));
+  a.ok(!img.includes('r="7.5"'));
+  a.ok(img.includes('r="'+(7.5*scale)+'"'));
 });

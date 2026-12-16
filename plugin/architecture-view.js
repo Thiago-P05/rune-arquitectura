@@ -46,14 +46,18 @@ function createArchitectureView(ctx,actions={}){
   // by Escape, Cancelar, a node/document/board/lock change, never by a click on the paper.
   let delNode=null;
   let cam={x:0,y:0,z:1},size="",auto=true,rev=0,dark=true;
-  // Fast gesture frame (0.8.2). While a wide board pans, zooms or drags a node, the image is
-  // painted from a simplified SVG rasterized at FAST_SCALE of the panel and stretched back
-  // (`fit:"fill"`); the camera scales with it, so the composition is identical and only the
-  // decoded pixels shrink. A wheel/zoom burst has no release event: the mode ends with one forced
-  // full revision after FAST_HOLD ms without input. Narrow panels and an active link never use it,
-  // so hit-testing, the link destination and the inspector keep the full frame.
-  const FAST_HOLD=120;      // ms without input before the full frame is requested
-  const FAST_SCALE=.7;      // decoded pixels per panel point while the gesture lasts
+  // Last decoded bitmap and the camera it was drawn for. During pan this bitmap is shifted to
+  // the live camera (no SVG decode per event); when the pan settles one full frame is decoded
+  // at rest and replaces it. Zoom bursts use bounded fast frames instead (see fastNow).
+  let baked=null,pendingBake=null;
+  // Fast gesture frame for node and link drags: a simplified SVG rasterized for a bounded pixel
+  // budget and stretched back (`fit:"fill"`). The camera scales with it, so the composition is
+  // identical and the decode stays short even on hosts whose SVG rasterizer is slow. Panning
+  // instead shifts the last settled bitmap (see baked/movedCamera). Narrow panels always use
+  // full frames, so hit-testing, the link destination and the inspector keep their detail.
+  const FAST_HOLD=120;      // ms without input before a zoom burst restores the full frame
+  const FAST_AREA=90000;    // logical raster area budget while a drag lasts
+  const FAST_MIN=.25,FAST_MAX=.7;
   const FAST_MIN_WIDTH=640; // same boundary as the compact toolbar
   let fastWide=false,fastActive=false,fastTimer=false,fastSeq=0,fastGen=0;
   const icons=new Map();
@@ -100,7 +104,8 @@ function createArchitectureView(ctx,actions={}){
   const cancel=()=>{drag=null;preview=null;pan=null;fastActive=false;if(link&&link.mode==="drag")link=null;};
   // A gesture renders fast; an idle board does not. `drag.moved` keeps a plain press (selection)
   // on the full frame: only an actual move simplifies.
-  const fastNow=()=>fastWide&&link===null&&((!!drag&&drag.moved)||!!pan||fastActive);
+  const fastNow=canEdit=>fastWide&&((!!drag&&drag.moved&&!!drag.node&&canEdit)||(!!link&&link.mode==="drag")||fastActive);
+  const fastScaleFor=(bw,bh)=>clamp(Math.sqrt(FAST_AREA/Math.max(1,bw*bh)),FAST_MIN,FAST_MAX);
   const canTime=()=>{const t=typeof task!=="undefined"?task:null;return !!(t&&typeof t.spawn==="function"&&typeof t.wait==="function");};
   // One timer at a time. Every input bumps `fastSeq`; when the wait ends with a newer input the
   // same timer is armed again (never a second one), and with no newer input it forces exactly one
@@ -119,9 +124,36 @@ function createArchitectureView(ctx,actions={}){
     });
   }
   function fastPulse(){
-    if(!fastWide||link!==null||!canTime())return;
+    if(!fastWide||!canTime())return;
     fastActive=true;fastSeq++;
     fastArm();
+  }
+  const CAM_HOLD=120;
+  const camDirty=()=>!!baked&&(baked.x!==cam.x||baked.y!==cam.y||baked.z!==cam.z);
+  let camTimer=false,camSeq=0,camGen=0;
+  // One timer at a time for wheel/zoom bursts. A newer camera change invalidates the token and
+  // re-arms the same wait; pointer pans finish explicitly on release.
+  function armCamera(){
+    if(camTimer||!canTime())return;
+    const gen=camGen,token=camSeq,t=task;
+    camTimer=true;
+    t.spawn(async()=>{
+      try{await t.wait(CAM_HOLD/1000);}catch(_){}
+      if(gen!==camGen)return;
+      if(token!==camSeq){camTimer=false;armCamera();return;}
+      camTimer=false;
+      if(pan||drag)return;
+      if(camDirty())dirty();else signal.Fire();
+    });
+  }
+  function movedCamera(){
+    camSeq++;
+    if(!canTime()){if(camDirty())dirty();else signal.Fire();return;}
+    signal.Fire();armCamera();
+  }
+  function endCamera(){
+    camGen++;camTimer=false;
+    if(camDirty()||framePending())dirty();else signal.Fire();
   }
   function dropLink(){
     if(link&&link.restore!==undefined&&expanded===false)expanded=link.restore;
@@ -129,11 +161,16 @@ function createArchitectureView(ctx,actions={}){
   }
   function releaseIcons(){for(const id of icons.values())if(id!==null&&id!==undefined)images.Release(id);icons.clear();}
   function reset(){
-    settleStop();fastGen++;fastTimer=false;fastActive=false;fastSeq=0;frame.reset();releaseIcons();glyphs.release();wasLocked=false;identity=null;doc=null;g=null;cancel();link=null;pan=null;middleDown=false;sel=null;expanded=null;mode="view";formError="";flash="";
+    settleStop();fastGen++;fastTimer=false;fastActive=false;fastSeq=0;camGen++;camTimer=false;camSeq++;baked=null;pendingBake=null;frame.reset();releaseIcons();glyphs.release();wasLocked=false;identity=null;doc=null;g=null;cancel();link=null;pan=null;middleDown=false;sel=null;expanded=null;mode="view";formError="";flash="";
     pendingSelect=null;del=null;delNode=null;page=0;size="";auto=true;rev++;
   }
-  if(ctx.FocusChanged&&ctx.FocusChanged.Connect)ctx.FocusChanged.Connect(f=>{if(!f){pan=null;middleDown=false;}
-    if(!f&&(drag||link)){cancel();dropLink();dirty();}});
+  if(ctx.FocusChanged&&ctx.FocusChanged.Connect)ctx.FocusChanged.Connect(f=>{
+    if(f)return;
+    const wasPan=!!pan;
+    pan=null;middleDown=false;
+    if(wasPan)endCamera();                 // a paused pan must not leave a shifted preview
+    if(drag||link){cancel();dropLink();dirty();}
+  });
   function iconImage(kind){
     const k=kind+(dark?"d":"l");
     if(!icons.has(k))icons.set(k,images.FromSvg(art.iconSvg(kind,dark)));
@@ -171,7 +208,7 @@ function createArchitectureView(ctx,actions={}){
         const n=g.nodes[0];cam={z:.86,x:bw/2-(n.x+n.w/2)*.86,y:bh/2-(n.y+n.h/2)*.86};
       }
     }
-    if(size!==`${bw}/${bh}`){cancel();dropLink();if(auto)fit(true);size=`${bw}/${bh}`;rev++;}
+    if(size!==`${bw}/${bh}`){cancel();dropLink();baked=null;pendingBake=null;if(auto)fit(true);size=`${bw}/${bh}`;rev++;}
     function zoom(k,x=bw/2,y=bh/2){cancel();auto=false;const z=clamp(cam.z*k,ZMIN,ZMAX),r=z/cam.z;cam={z,x:x-(x-cam.x)*r,y:y-(y-cam.y)*r};fastPulse();dirty();}
     // A node created from the card arrives with the next document: select and show it there.
     if(pendingSelect!==null&&g){
@@ -268,13 +305,13 @@ function createArchitectureView(ctx,actions={}){
       return link.mode==="armed"?"Elegí el destino de "+name+" · Esc cancela":"Soltá sobre otro nodo · Esc cancela";
     }
     function move(e){
-      if(pan){auto=false;cam.x=pan.cx+(e.x-pan.x);cam.y=pan.cy+(e.y-pan.y);dirty();return;}
+      if(pan){auto=false;cam.x=pan.cx+(e.x-pan.x);cam.y=pan.cy+(e.y-pan.y);movedCamera();return;}
       if(middleDown)return;   // a middle press never moves a card or the camera through a left drag
       if(link){
         if(link.mode==="drag"){
           if(!link.moved&&Math.hypot(e.x-link.x0,e.y-link.y0)<3)return;
           link.moved=true;aim(e.x,e.y);dirty();
-        }else{const before=link.target;aim(e.x,e.y);if(link.target!==before)dirty();}
+        }else{const before=link.target;aim(e.x,e.y);if(link.target!==before){fastPulse();dirty();}}
         return;
       }
       if(!drag)return;
@@ -286,8 +323,8 @@ function createArchitectureView(ctx,actions={}){
         // Preview only: move the card, its group and its incident edges over the immutable
         // base geometry. The full Sugiyama pass runs once, when the gesture confirms.
         preview=arch.preview(doc,g,drag.node.id,px,py);
-      }else{cam.x=drag.cx+dx;cam.y=drag.cy+dy;}
-      dirty();
+        dirty();
+      }else{cam.x=drag.cx+dx;cam.y=drag.cy+dy;movedCamera();}
     }
     const history=(redo)=>{cancel();dropLink();if(!locked&&(redo?model.canRedo:model.canUndo)){const cb=redo?actions.onRedo:actions.onUndo;if(cb)cb();}dirty();};
     // ------------------------------------------------------------ editors --
@@ -506,20 +543,41 @@ function createArchitectureView(ctx,actions={}){
       // The connect layer is opt-in: without `onConnect` (or while locked) the options carry no
       // `link`, so the image is the legacy one.
       if(settleRev!==rev){settleRev=rev;settleRearm();}   // a new revision restarts the schedule
-      const fast=fastNow();
-      // Ports are screen-space marks: stretching a small raster would enlarge them, so the fast
-      // frame carries no connect layer. An active link disables `fast` before this point anyway.
-      const linkOpt=canConnect&&!fast?{all:true,source:link?link.from:null,x:link?link.x:null,y:link?link.y:null,
+      const fast=fastNow(writable);
+      const fscale=fast?fastScaleFor(bw,bh):1;
+      // The connect layer uses screen-point marks: at rest and during a link drag it is drawn
+      // (so the line and target follow the pointer); other fast frames omit it. A fast SVG lives
+      // in a scaled coordinate space (then the host stretches it back), so free pointer
+      // coordinates are scaled too and mark sizes use linkScale.
+      const linkDragging=!!link&&link.mode==="drag";
+      const linkOpt=canConnect&&(!fast||linkDragging||(!!link&&link.mode==="armed"))?{all:true,source:link?link.from:null,
+        x:link&&link.x!==null&&link.x!==undefined?(fast?link.x*fscale:link.x):link?link.x:null,
+        y:link&&link.y!==null&&link.y!==undefined?(fast?link.y*fscale:link.y):link?link.y:null,
         target:link?link.target:null,ok:!!link&&!!link.target&&linkCheck(link.from,link.target)==="ok"}:undefined;
       // The version carries an "f" while fast, so it can never collide with the full frame of the
       // same revision; the restore is a new revision.
       const want=rev+(fast?"f":"")+(dark?"d":"l");
-      const fw=fast?Math.max(1,Math.round(bw*FAST_SCALE)):bw,fh=fast?Math.max(1,Math.round(bh*FAST_SCALE)):bh;
-      const fcam=fast?{x:cam.x*FAST_SCALE,y:cam.y*FAST_SCALE,z:cam.z*FAST_SCALE}:cam;
-      const image=frame.pick(want,()=>images.FromSvg(art.svg(show,fw,fh,fcam,sel,{mini:g,interact:!!drag||(!!link&&link.mode==="drag"),dark,fast,displayZoom:cam.z,...(linkOpt?{link:linkOpt}:{})})));
+      const fw=fast?Math.max(1,Math.round(bw*fscale)):bw,fh=fast?Math.max(1,Math.round(bh*fscale)):bh;
+      const fcam=fast?{x:cam.x*fscale,y:cam.y*fscale,z:cam.z*fscale}:cam;
+      const image=frame.pick(want,()=>{
+        // pick() promotes the previous pending frame before calling make() for the next one:
+        // keep that promoted frame's camera before pendingBake is overwritten.
+        if(pendingBake&&frame.version===pendingBake.version&&frame.image!=null)baked=pendingBake;
+        pendingBake={version:want,x:cam.x,y:cam.y,z:cam.z};
+        return images.FromSvg(art.svg(show,fw,fh,fcam,sel,{mini:g,interact:!!drag||(!!link&&link.mode==="drag"),dark,fast,displayZoom:cam.z,...(linkOpt?{link:linkOpt,...(fast?{linkScale:fscale}:{})}:{})}));
+      });
+      if(pendingBake&&frame.version===pendingBake.version&&frame.image!=null)baked=pendingBake;
       // See settleLater: a pending frame gets another render on a finite schedule.
       if(framePending())settleLater();else settleStep=0;
-      overlays.unshift(ui.surface({key:"arch-board",w:bw,h:bh,image,fit:"fill",placeholder:ui.hex("#00000000"),focusable:true,cursor:pan||(link&&link.mode==="drag")?"grabbing":"grab",
+      // Pure translation (pan) keeps the bitmap's width and height: the host draws it instantly
+      // with a shifted pin. Zoom changes use fast frames (see fastNow) because changing an
+      // image's size triggers a host crossfade that would dim the preview.
+      const previewing=!!baked&&baked.version===frame.version&&image!=null&&baked.z===cam.z&&(baked.x!==cam.x||baked.y!==cam.y);
+      let previewNode=null;
+      if(previewing){
+        previewNode=ui.image({key:"arch-preview",image,w:bw,h:bh,fit:"fill",pin:{left:cam.x-baked.x,top:cam.y-baked.y}});
+      }
+      overlays.unshift(ui.surface({key:"arch-board",w:bw,h:bh,...(previewing?{}:{image}),fit:"fill",placeholder:ui.hex("#00000000"),focusable:true,cursor:pan||(link&&link.mode==="drag")?"grabbing":"grab",
         label:"Mapa de arquitectura. Flecha derecha o izquierda: seleccionar nodo. Intro: editar. C: conectar. F: ajustar. Más o menos: zoom.",
         onPointerDown:fn(e=>{
           // A held middle button is a temporary Mano: it pans only, over a card or the paper,
@@ -548,8 +606,9 @@ function createArchitectureView(ctx,actions={}){
           const node=nodeAt(e.x,e.y);
           drag={node,x:e.x,y:e.y,cx:cam.x,cy:cam.y,px:node?node.x:0,py:node?node.y:0};if(node)select(node);
         }),onPointerMove:fn(move),onPointerUp:fn(e=>{
-          if(e.button==="middle"||(middleDown&&(!e.button||e.button==="none"))){middleDown=false;pan=null;fastActive=false;dirty();return;}
-          fastActive=false;   // a release always ends the fast frame, even for a click
+          if(e.button==="middle"||(middleDown&&(!e.button||e.button==="none"))){middleDown=false;pan=null;endCamera();return;}
+          const wasFast=fastActive;   // a release always ends the fast frame, even for a click
+          fastActive=false;
           if(link&&link.mode==="drag"){
             // Only the left button drops a link; any other releases it without writing.
             if(e.button&&e.button!=="left"&&e.button!=="none"){dropLink();dirty();return;}
@@ -559,8 +618,8 @@ function createArchitectureView(ctx,actions={}){
             if(to&&linkCheck(l.from,to)==="ok")commitLink(l.from,to);else dirty();
             return;
           }
-          if(pan||middleDown)return;
-          if(!drag||(e.button&&e.button!=="left"&&e.button!=="none"))return;
+          if(pan||middleDown){if(wasFast)dirty();return;}
+          if(!drag||(e.button&&e.button!=="left"&&e.button!=="none")){if(wasFast)dirty();return;}
           move(e);const d=drag;cancel();
           if(d.node&&(d.px!==d.node.x||d.py!==d.node.y))change(arch.move(doc,d.node.id,d.px,d.py));
           else if(!d.node&&!d.moved)select(null);else dirty();
@@ -568,7 +627,7 @@ function createArchitectureView(ctx,actions={}){
           // Ctrl/Cmd/Meta+wheel is inert in the panel (the host consumes it at the app root as a
           // magnify); an unmodified wheel or trackpad pans.
           if(e.mod||e.ctrl||e.meta)return;
-          cancel();auto=false;cam.x-=e.dx;cam.y-=e.dy;fastPulse();dirty();
+          cancel();auto=false;cam.x-=e.dx;cam.y-=e.dy;movedCamera();
         }),
         onKeyDown:fn(e=>{const k=e.key.toLowerCase(),bare=!e.mod&&!e.ctrl&&!e.meta&&!e.alt;
           // Escape closes the node confirmation first, then the diagram one, before any
@@ -589,9 +648,14 @@ function createArchitectureView(ctx,actions={}){
           else if(k==="right"||k==="arrowright")cycle(1);else if(k==="left"||k==="arrowleft")cycle(-1);
           else if(k==="enter"&&picked&&canEdit&&mode==="view")startEdit(picked);
           else if(k==="+"||k==="=")zoom(ZSTEP);else if(k==="-")zoom(1/ZSTEP);
-          else if(k==="f"){cancel();fit(false);auto=false;dirty();}})}));
-      // The surface owns input. Its previous opaque raster covers first-paint upload gaps.
-      if(frame.previous!=null)overlays.unshift(ui.image({key:"arch-frame",image:frame.previous,w:bw,h:bh,fit:"fill",pin:{left:0,top:0}}));
+          else if(k==="f"){cancel();fit(false);auto=false;fastPulse();dirty();}})}));
+      // The surface owns input. During camera motion the last settled bitmap is drawn underneath
+      // it with the live camera transform; at rest the previous opaque raster covers upload gaps.
+      if(previewing){
+        overlays.unshift(previewNode);
+      }else if(frame.previous!=null){
+        overlays.unshift(ui.image({key:"arch-frame",image:frame.previous,w:bw,h:bh,fit:"fill",pin:{left:0,top:0}}));
+      }
     }else{
       overlays.unshift(ui.col({pad:20,gap:10,w:Math.max(1,bw-24)},[txt("Todavía no hay diagramas",18,ink),
         txt(canCreate?"Agregá un primer nodo o pedile al agente un mapa de arquitectura.":"Pedile al agente un mapa de arquitectura para este proyecto.",13,muted),
@@ -615,7 +679,7 @@ function createArchitectureView(ctx,actions={}){
     // [−] [N %] [+] [Ajustar]: zoom never writes, so the lock leaves all four enabled. On narrow
     // panels Ajustar is an icon (same key and label) and Compartir moves to the title row.
     const pct=Math.round(cam.z*100)+"%";
-    const fitRun=()=>{cancel();auto=false;fit(false);dirty();};
+    const fitRun=()=>{cancel();auto=false;fit(false);fastPulse();dirty();};
     const view1=g?[tool("zoom-out","minus","Alejar (−)",()=>zoom(1/ZSTEP),cam.z<=ZMIN*1.0001,false,true,28),
       btn("zoom",pct,"Zoom actual "+pct+". Tocá para volver al 100 %.",()=>zoom(1/cam.z),false,{variant:"ghost"}),
       tool("zoom-in","plus","Acercar (+)",()=>zoom(ZSTEP),cam.z>=ZMAX/1.0001,false,true,28),

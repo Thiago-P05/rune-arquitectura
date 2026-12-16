@@ -77,6 +77,9 @@ function minimap(g,w,h,cam,sel,simple,dark){
 }
 function svg(g,w,h,cam,sel,opts){
   const options=opts||{},fast=!!options.fast,mini=options.mini||g,interact=!!options.interact,dark=options.dark!==false;
+  // A fast frame is stretched by the host; screen-point link marks are scaled down so they keep
+  // their real size once displayed, exactly like a full frame.
+  const linkScale=options.link&&options.linkScale?options.linkScale:1;
   const P=theme.pick(theme.diagram,dark),tones=theme.pick(theme.tones,dark);
   const toneOf=n=>color(n.color,kinds[n.kind][0],dark);
   const used=new Set(),detail=(options.displayZoom??cam.z)>=.34;
@@ -142,9 +145,9 @@ function svg(g,w,h,cam,sel,opts){
     const tgt=L.target!==null&&L.target!==undefined?g.nodes.find(n=>n.id===L.target):null;
     const ok=!!tgt&&!!L.ok,hue=tgt&&!ok?tones.red:P.select;
     if(tgt&&visible(tgt)){
-      const r=12*cam.z+4;
-      linkLayer+=rect(cam.x+tgt.x*cam.z-4,cam.y+tgt.y*cam.z-4,tgt.w*cam.z+8,tgt.h*cam.z+8,r,hue,
-        `fill-opacity=".1" stroke="${hue}" stroke-width="3"${ok?"":' stroke-dasharray="6 4"'}`);
+      const r=12*cam.z+4*linkScale;
+      linkLayer+=rect(cam.x+tgt.x*cam.z-4*linkScale,cam.y+tgt.y*cam.z-4*linkScale,tgt.w*cam.z+8*linkScale,tgt.h*cam.z+8*linkScale,r,hue,
+        `fill-opacity=".1" stroke="${hue}" stroke-width="${3*linkScale}"${ok?"":` stroke-dasharray="${6*linkScale} ${4*linkScale}"`}`);
     }
     if(src){
       const [x0,y0]=at(arch.portOf(src,dir));
@@ -155,8 +158,8 @@ function svg(g,w,h,cam,sel,opts){
         const len=Math.hypot(x1-x0,y1-y0);
         if(len>1){
           const dx=(x1-x0)/len,dy=(y1-y0)/len;
-          linkLayer+=path(`M${x0} ${y0} L${x1} ${y1}`,hue,2,ok?"":'stroke-dasharray="6 4"')+
-            path(`M${x1-10*dx-5*dy} ${y1-10*dy+5*dx} L${x1} ${y1} L${x1-10*dx+5*dy} ${y1-10*dy-5*dx}`,hue,2);
+          linkLayer+=path(`M${x0} ${y0} L${x1} ${y1}`,hue,2*linkScale,ok?"":`stroke-dasharray="${6*linkScale} ${4*linkScale}"`)+
+            path(`M${x1-10*linkScale*dx-5*linkScale*dy} ${y1-10*linkScale*dy+5*linkScale*dx} L${x1} ${y1} L${x1-10*linkScale*dx+5*linkScale*dy} ${y1-10*linkScale*dy-5*linkScale*dx}`,hue,2*linkScale);
         }
       }
     }
@@ -165,14 +168,20 @@ function svg(g,w,h,cam,sel,opts){
       if(!(L.all||origin||n.id===sel))continue;
       const [px,py]=at(arch.portOf(n,dir));
       if(px<-8||px>w+8||py<-8||py>h+8)continue;      // culled with the viewport, like the cards
-      linkLayer+=`<circle cx="${px}" cy="${py}" r="7.5" fill="${origin?P.select:P.card}" stroke="${P.select}" stroke-width="1.5"/>`+
-        path(`M${px-3.5} ${py} h7 M${px} ${py-3.5} v7`,origin?P.card:P.select,1.6);
+      linkLayer+=`<circle cx="${px}" cy="${py}" r="${7.5*linkScale}" fill="${origin?P.select:P.card}" stroke="${P.select}" stroke-width="${1.5*linkScale}"/>`+
+        path(`M${px-3.5*linkScale} ${py} h${7*linkScale} M${px} ${py-3.5*linkScale} v${7*linkScale}`,origin?P.card:P.select,1.6*linkScale);
     }
   }
-  let step=20*cam.z;while(step<13)step*=2;
+  // The dot grid keeps its on-screen spacing and dot size in a fast frame too (the host then
+  // stretches that frame by 1/fscale). Without displayZoom (plain art tests) gridScale is 1.
+  const gridZoom=options.displayZoom??cam.z;
+  const gridScale=fast&&options.displayZoom?cam.z/options.displayZoom:1;
+  let step=20*gridZoom;while(step<13)step*=2;
+  const pstep=step*gridScale;
+  const dots=fast?`<pattern id="dots" x="${cam.x%pstep}" y="${cam.y%pstep}" width="${pstep}" height="${pstep}" patternUnits="userSpaceOnUse"><circle cx="${gridScale}" cy="${gridScale}" r="${gridScale}" fill="${P.dots}"/></pattern>`:`<pattern id="dots" x="${cam.x%step}" y="${cam.y%step}" width="${step}" height="${step}" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="${P.dots}"/></pattern>`;
   const defs=Array.from(used,id=>`<path id="g${id}" d="${font.chars[id][1]}"/>`).join("");
   const mm=fast||options.noMini?"":minimap(mini,w,h,cam,sel,interact,dark);
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}"><defs>${defs}<pattern id="dots" x="${cam.x%step}" y="${cam.y%step}" width="${step}" height="${step}" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="${P.dots}"/></pattern></defs>${rect(0,0,w,h,0,P.paper)}${rect(0,0,w,h,0,"url(#dots)")}<g transform="translate(${cam.x} ${cam.y}) scale(${cam.z})">${marks}</g>${linkLayer}${mm}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}"><defs>${defs}${dots}</defs>${rect(0,0,w,h,0,P.paper)}${rect(0,0,w,h,0,"url(#dots)")}<g transform="translate(${cam.x} ${cam.y}) scale(${cam.z})">${marks}</g>${linkLayer}${mm}</svg>`;
 }
 // The whole diagram at 100%, with its own margin, no camera and no minimap: what a capture or
 // an export wants. `dark:false` paints it on white. Pure: it reads only the geometry.

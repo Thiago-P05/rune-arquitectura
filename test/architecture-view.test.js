@@ -9,19 +9,22 @@ function host(doc,opts={}){
   const editors=[],fires={n:0},svgs=[];
   const newEditor=()=>{const e={v:"",Text(){return this.v;},SetText(v){this.v=v;}};editors.push(e);return e;};
   const edits=[],calls={create:[],patch:[],export:[],lock:0,ask:[]};
-  const images={FromSvg:s=>{svgs.push(s);return s;},State:()=>({status:"loaded"}),Release(){}};
+  const pending=new Set(),focusHandlers=[];
+  const images={FromSvg:s=>{svgs.push(s);if(!opts.async)return s;const id="svg:"+svgs.length;if(s.includes('id="dots"'))pending.add(id);return id;},
+    State:id=>opts.async&&typeof id==="string"?{status:pending.has(id)?"loading":"loaded"}:{status:"loaded"},Release(){}};
   const model={key:"a",doc:doc||arch.create({nodes:[{id:"n",label:"Checkout"}]}),locked:!!opts.locked,canUndo:!!opts.canUndo,canRedo:false},props={width:opts.width||500,height:opts.height||500};
   const theme={dark:opts.dark!==false,handlers:[]};
   const services={Images:images};
   if(!opts.noTheme)services.Theme={IsDark:()=>theme.dark,Changed:{Connect(f){theme.handlers.push(f);return {};}}};
-  const ctx={GetService:n=>services[n],CreateEditor:newEditor,CreateSignal:()=>({Fire(){fires.n++;}})};
+  const ctx={GetService:n=>services[n],CreateEditor:newEditor,CreateSignal:()=>({Fire(){fires.n++;}}),FocusChanged:{Connect(f){focusHandlers.push(f);return {};}}};
   const actions={onEdit:n=>{edits.push(n);model.doc=n;},...(opts.actions||{})};
   const v=createArchitectureView(ctx,actions);
   const view={Handler:f=>f};if(opts.viewDark!==undefined)view.dark=opts.viewDark;
   function render(){const t=v.render(view,props,model), keys={}, texts=[];
     function visit(t){if(typeof t.p==="string")texts.push(t.p);else if(t.p&&t.p.key)keys[t.p.key]=t.p;t.children.forEach(visit);}visit(t);keys.__texts=texts;keys.__tree=t;return keys;}
   const boards=()=>svgs.filter(s=>s.includes('id="dots"'));
-  return {editor:editors[0],tech:editors[1],desc:editors[2],edits,model,props,render,calls,theme,fires,svgs,boards,v};
+  return {editor:editors[0],tech:editors[1],desc:editors[2],edits,model,props,render,calls,theme,fires,svgs,boards,v,pending,
+    complete(id){pending.delete(id);},blur(){focusHandlers.forEach(f=>f(false));}};
 }
 const tree=(t,out=[])=>{out.push(t);(t.children||[]).forEach(c=>tree(c,out));return out;};
 test("drag is one edit at release only; a duplicate release cannot write twice",()=>{
@@ -595,7 +598,7 @@ test("la confirmación del nodo mantiene 350/720, claro/oscuro y targets",()=>{
   }
 });
 
-// ------------------------------------------------ fast gesture frame (0.8.2) --
+// ------------------------------------------------ gesture previews and fast frames --
 const widthOf=s=>{const m=/<svg[^>]*width="(\d+)"/.exec(s);return m?Number(m[1]):null;};
 // The camera the view fits on first render, for a board with no manual zoom.
 function frameFor(doc,width,height){
@@ -609,93 +612,147 @@ function fastTask(){
   t.off=()=>{delete globalThis.task;};
   return t;
 }
-test("the fast frame is only for wide panels: one wheel paints it and arms a single restore",async()=>{
+const ONE=arch.create({nodes:[{id:"a",label:"A",description:"Detalle visible",tech:"Go"}]});
+const FAST_AREA=90000,FAST_MIN=.25,FAST_MAX=.7;
+const fastWidth=(bw,bh)=>Math.round(bw*Math.max(FAST_MIN,Math.min(FAST_MAX,Math.sqrt(FAST_AREA/Math.max(1,bw*bh)))));
+
+test("wheel pan transforms the settled bitmap without rasterizing and arms one full restore",async()=>{
   const t=fastTask();
   try{
-    const h=host(null,{width:950,height:600});
-    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:100,y:100});
-    const fast=h.render()["arch-board"].image;
-    a.equal(widthOf(fast),Math.round(950*.7));
-    a.equal(t.spawned.length,1);                       // one timer, not one per event
-    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:100,y:100});
-    a.equal(t.spawned.length,1);                       // the same timer is extended
-    const fires=h.fires.n;
-    await t.spawned.shift()();                         // a newer input: it waits again
+    const h=host(ONE,{width:950,height:600});
+    const first=h.render(),firstImage=first["arch-board"].image,svgs=h.svgs.length;
+    first["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:100,y:100});
+    const p=h.render();
+    a.equal(h.svgs.length,svgs);                   // no SVG was built for the move
+    a.equal(p["arch-board"].image,undefined);
+    a.equal(p["arch-preview"].image,firstImage);
+    a.equal(p["arch-preview"].w,950);a.equal(p["arch-preview"].h,550);
+    a.equal(p["arch-preview"].pin.left,0);a.equal(p["arch-preview"].pin.top,2);
+    a.equal(p["arch-board"].placeholder,"#00000000");
+    a.equal(t.spawned.length,1);                   // one settle timer
+    p["arch-board"].onScroll({precise:true,dx:-3,dy:0,x:100,y:100});
+    const q=h.render();
+    a.equal(t.spawned.length,1);                   // the same timer is extended
+    a.equal(q["arch-preview"].pin.left,3);a.equal(q["arch-preview"].pin.top,2);
+    a.equal(h.svgs.length,svgs);
+    await t.spawned.shift()();                     // newer input: wait again
     a.equal(t.spawned.length,1);
-    await t.spawned.shift()();                         // quiet: exactly one full revision
-    a.equal(h.fires.n,fires+1);
+    await t.spawned.shift()();                     // quiet: exactly one full frame
+    const full=h.render();
+    a.equal(h.svgs.length,svgs+1);
+    a.equal(full["arch-board"].image,h.svgs[h.svgs.length-1]);
+    a.equal(widthOf(full["arch-board"].image),950);
+    a.equal(full["arch-preview"],undefined);
+    full["arch-board"].onScroll({dx:5,dy:0,x:100,y:100});
+    a.equal(h.render()["arch-preview"].pin.left,-5); // next pan starts from the baked camera
+  }finally{t.off();}
+});
+test("a narrow panel still previews pans but only paints full frames",async()=>{
+  const t=fastTask();
+  try{
+    const h=host(ONE,{width:350,height:600});
+    const first=h.render(),svgs=h.svgs.length;
+    first["arch-board"].onScroll({precise:true,dx:10,dy:0,x:100,y:100});
+    const moved=h.render();
+    a.equal(h.svgs.length,svgs);
+    a.equal(moved["arch-preview"].w,350);a.equal(moved["arch-preview"].h,517);a.equal(moved["arch-preview"].pin.left,-10);
+    a.equal(t.spawned.length,1);
+    await t.spawned.shift()();
+    const full=h.render();a.equal(h.svgs.length,svgs+1);a.equal(widthOf(full["arch-board"].image),350);
+    full["arch-zoom-out"].onPress();
+    const zoomed=h.render();
+    a.equal(widthOf(zoomed["arch-board"].image),350); // never a reduced raster on a narrow panel
+    a.equal(t.spawned.length,0);                    // zoom has no fast-arm timer on narrow
+  }finally{t.off();}
+});
+test("an armed link pans through the cached full bitmap with its ports",async()=>{
+  const t=fastTask();
+  try{
+    const doc=arch.create({nodes:[{id:"a",label:"A"},{id:"b",label:"B"},{id:"c",label:"C"}],edges:[{from:"a",to:"b"},{from:"b",to:"c"}]});
+    const h=host(doc,{width:950,height:600,actions:{onConnect(){}}});
+    h.render()["arch-board"].onKeyDown({key:"ArrowRight"});h.render();
+    h.render()["arch-board"].onKeyDown({key:"c"});
+    const before=h.render()["arch-board"].image,svgs=h.svgs.length;
+    a.ok(before.includes('r="7.5"'));
+    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:100,y:100});
+    const moved=h.render();
+    a.equal(h.svgs.length,svgs);
+    a.equal(moved["arch-board"].image,undefined);
+    a.equal(moved["arch-preview"].image,before);
+    a.equal(moved["arch-preview"].w,950);a.ok(moved["arch-preview"].image.includes('r="7.5"'));
+    a.equal(t.spawned.length,1);
+    await t.spawned.shift()();
+    const full=h.render();
+    a.equal(widthOf(full["arch-board"].image),950);
+    a.ok(full["arch-board"].image.includes('r="7.5"'));
+  }finally{t.off();}
+});
+test("zoom buttons paint bounded fast frames without ports, then one full restore",async()=>{
+  const t=fastTask();
+  try{
+    const h=host(ONE,{width:950,height:600,actions:{onConnect(){}}});
+    h.render()["arch-zoom-out"].onPress();
+    const fast=h.render(),raster=fast["arch-board"].image;
+    a.equal(widthOf(raster),fastWidth(950,550));
+    a.ok(widthOf(raster)<400);
+    a.ok(!raster.includes('r="7.5"'));              // screen-space ports are not enlarged
+    a.equal(fast["arch-board"].placeholder,"#00000000");
+    a.equal(fast["arch-preview"],undefined);        // never a resized bitmap: no host crossfade
+    a.equal(t.spawned.length,1);
+    fast["arch-zoom-out"].onPress();
+    a.equal(t.spawned.length,1);
+    await t.spawned.shift()();                       // newer click: wait again
+    a.equal(t.spawned.length,1);
+    await t.spawned.shift()();                       // quiet: one full frame
+    const full=h.render()["arch-board"].image;
+    a.equal(widthOf(full),950);
+    a.ok(full.includes('r="7.5"'));
+  }finally{t.off();}
+});
+test("a node press paints full, the move paints a bounded fast frame without ports, the release restores full",()=>{
+  const t=fastTask();
+  try{
+    const h=host(ONE,{width:950,height:600,actions:{onConnect(){}}});
+    const {g,cam}=frameFor(ONE,950,600),n=g.nodes[0];
+    const sx=cam.x+(n.x+n.w/2)*cam.z,sy=cam.y+(n.y+n.h/2)*cam.z;
+    h.render()["arch-board"].onPointerDown({x:sx,y:sy,button:"left"});
+    a.equal(widthOf(h.render()["arch-board"].image),950);
+    h.render()["arch-board"].onPointerMove({x:sx+20,y:sy+15});
+    const fast=h.render()["arch-board"].image;
+    a.equal(widthOf(fast),fastWidth(950,550));
+    a.ok(!fast.includes('r="7.5"'));
+    h.render()["arch-board"].onPointerUp({x:sx+20,y:sy+15,button:"left"});
     a.equal(widthOf(h.render()["arch-board"].image),950);
   }finally{t.off();}
 });
-test("a narrow panel never paints fast and never arms the restore",()=>{
+test("hit-testing uses the live camera while a pan preview is on screen",()=>{
   const t=fastTask();
   try{
-    const h=host(null,{width:350,height:600});
-    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:100,y:100});
-    a.equal(widthOf(h.render()["arch-board"].image),350);
-    h.render()["arch-zoom-in"].onPress();
-    a.equal(widthOf(h.render()["arch-board"].image),350);
-    a.equal(t.spawned.length,0);
-  }finally{t.off();}
-});
-test("an active link keeps the full frame and its ports; a wheel arms nothing",()=>{
-  const t=fastTask();
-  try{
-    const h=host(null,{width:950,height:600,actions:{onConnect(){}}});
-    h.render()["arch-board"].onKeyDown({key:"ArrowRight"});
-    h.render()["arch-board"].onKeyDown({key:"c"});
-    a.ok(h.render()["arch-board"].image.includes('r="7.5"'));
-    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:100,y:100});
-    const img=h.render()["arch-board"].image;
-    a.equal(widthOf(img),950);
-    a.ok(img.includes('r="7.5"'));
-    a.equal(t.spawned.length,0);
-  }finally{t.off();}
-});
-test("a node press paints full, the move paints fast without ports, the release restores full",()=>{
-  const t=fastTask();
-  try{
-    const doc=arch.create({nodes:[{id:"a",label:"A"}]});
-    const h=host(doc,{width:950,height:600,actions:{onConnect(){}}});
-    const {g,cam}=frameFor(doc,950,600),n=g.nodes[0];
+    const h=host(ONE,{width:950,height:600,actions:{onConnect(){}}});
+    const {g,cam}=frameFor(ONE,950,600),n=g.nodes[0];
     const sx=cam.x+(n.x+n.w/2)*cam.z,sy=cam.y+(n.y+n.h/2)*cam.z;
-    h.render()["arch-board"].onPointerDown({x:sx,y:sy,button:"left"});
-    a.equal(widthOf(h.render()["arch-board"].image),950);      // the press keeps the full frame
-    h.render()["arch-board"].onPointerMove({x:sx+20,y:sy+15});
-    const fast=h.render()["arch-board"].image;
-    a.equal(widthOf(fast),Math.round(950*.7));
-    a.ok(!fast.includes('r="7.5"'));                           // no screen-space ports in a stretched raster
-    h.render()["arch-board"].onPointerUp({x:sx+20,y:sy+15,button:"left"});
-    a.equal(widthOf(h.render()["arch-board"].image),950);      // the release restores full
+    h.render()["arch-board"].onScroll({precise:true,dx:-30,dy:-20,x:10,y:10}); // camera +30,+20
+    const moved=h.render();
+    a.equal(moved["arch-preview"].pin.left,30);a.equal(moved["arch-preview"].pin.top,20);
+    moved["arch-board"].onPointerDown({x:sx+30,y:sy+20,button:"left"});
+    a.ok(h.render()["arch-inspector"]);             // the tap lands through the shifted bitmap
   }finally{t.off();}
 });
-test("hit-testing uses the live camera while the fast frame is on screen",()=>{
+test("reset invalidates the pending camera restore",async()=>{
   const t=fastTask();
   try{
-    const doc=arch.create({nodes:[{id:"a",label:"A"}]});
-    const h=host(doc,{width:950,height:600,actions:{onConnect(){}}});
-    const {g,cam}=frameFor(doc,950,600),n=g.nodes[0];
-    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:0,x:10,y:10});
-    a.equal(widthOf(h.render()["arch-board"].image),Math.round(950*.7));
-    h.render()["arch-board"].onPointerDown({x:cam.x+(n.x+n.w/2)*cam.z,y:cam.y+(n.y+n.h/2)*cam.z,button:"left"});
-    a.ok(h.render()["arch-inspector"]);                        // the tap lands through the stretched frame
-  }finally{t.off();}
-});
-test("reset invalidates the pending fast restore",async()=>{
-  const t=fastTask();
-  try{
-    const h=host(null,{width:950,height:600});
-    h.render()["arch-board"].onScroll({precise:true,dx:0,dy:-1,x:10,y:10});
+    const h=host(ONE,{width:950,height:600});
+    h.render()["arch-board"].onScroll({precise:true,dx:-1,dy:0,x:10,y:10});
     a.equal(t.spawned.length,1);
-    h.model.key="otro";h.render();                             // a new board resets the view
+    h.model.key="otro";h.render();
     const fires=h.fires.n;
     await t.spawned.shift()();
-    a.equal(h.fires.n,fires);                                  // a stale timer neither signals nor re-arms
+    a.equal(h.fires.n,fires);
     a.equal(t.spawned.length,0);
   }finally{t.off();}
 });
 test("pan keeps a visible backing picture without editing or crossing boards",()=>{
-  const h=host(), first=h.render();
+  const h=host(),first=h.render();
   a.equal(first["arch-frame"],undefined);
   first["arch-board"].onScroll({dx:13,dy:17});
   const moved=h.render();
@@ -706,16 +763,15 @@ test("pan keeps a visible backing picture without editing or crossing boards",()
   h.model.key="other";
   a.equal(h.render()["arch-frame"],undefined);
 });
-
-test("46% display zoom preserves readable detail while the raster is reduced",async()=>{
+test("46% display zoom preserves readable detail while the fast raster is bounded",async()=>{
   const t=fastTask();
   try{
-    const h=host(arch.create({nodes:[{id:"a",label:"Nodo",description:"Detalle visible",tech:"Go"}]}),{width:950,height:600});
+    const h=host(ONE,{width:950,height:600});
     h.render()["arch-zoom"].onPress();
     for(let i=0;i<3;i++)h.render()["arch-zoom-out"].onPress();
-    const moving=h.render(), raster=moving["arch-board"].image;
+    const moving=h.render(),raster=moving["arch-board"].image;
     a.equal(moving["arch-zoom"].text,"46%");
-    a.equal(widthOf(raster),665);
+    a.equal(widthOf(raster),fastWidth(950,550));
     await t.spawned.shift()();
     await t.spawned.shift()();
     const full=h.render()["arch-board"].image;
@@ -723,5 +779,78 @@ test("46% display zoom preserves readable detail while the raster is reduced",as
     const glyphs=s=>(s.match(/<use /g)||[]).length;
     a.ok(glyphs(full)>10);
     a.equal(glyphs(raster),glyphs(full));
+  }finally{t.off();}
+});
+
+test("a promoted frame keeps its camera for the pan preview when the next one is queued in the same pick",async()=>{
+  const t=fastTask();
+  try{
+    const h=host(ONE,{width:950,height:600,async:true});
+    h.render();
+    a.equal(h.pending.size,1);
+    const id1=[...h.pending][0];h.complete(id1);
+    let k=h.render();a.equal(k["arch-board"].image,id1);
+    k["arch-board"].onScroll({precise:true,dx:0,dy:-2,x:10,y:10});
+    k=h.render();a.equal(k["arch-preview"].pin.top,2);
+    await t.spawned.pop()();                        // pause 1: bake a full frame at camera +2
+    k=h.render();a.equal(k["arch-preview"].pin.top,2);
+    a.equal(h.pending.size,1);
+    const id2=[...h.pending][0];a.notEqual(id2,id1);
+    k["arch-board"].onScroll({precise:true,dx:0,dy:-3,x:10,y:10}); // camera +5 while id2 decodes
+    k=h.render();a.equal(k["arch-preview"].pin.top,5);
+    await t.spawned.pop()();                        // pause 2: a newer frame V3 is queued
+    k=h.render();a.equal(k["arch-preview"].pin.top,5);a.equal([...h.pending][0],id2);
+    h.complete(id2);
+    k=h.render();                                   // id2 promotes and V3 starts in the same pick()
+    a.ok(k["arch-preview"],"the preview must continue while V3 decodes");
+    a.equal(k["arch-preview"].image,id2);            // id2's own camera (+2), not id1's (0)
+    a.equal(k["arch-preview"].pin.top,3);            // live +5 minus id2 +2
+    a.equal(k["arch-board"].image,undefined);
+    a.equal(h.pending.size,1);
+    const id3=[...h.pending][0];a.notEqual(id3,id2);
+    h.complete(id3);
+    k=h.render();
+    a.equal(k["arch-board"].image,id3);a.equal(k["arch-preview"],undefined);
+  }finally{t.off();}
+});
+test("a release during a zoom burst restores the full frame even without a drag",()=>{
+  const t=fastTask();
+  try{
+    const h=host(ONE,{width:950,height:600});
+    h.render()["arch-zoom-out"].onPress();
+    let k=h.render();
+    a.equal(widthOf(k["arch-board"].image),fastWidth(950,550));
+    k["arch-board"].onPointerUp({x:100,y:100,button:"right"});
+    k=h.render();
+    a.equal(widthOf(k["arch-board"].image),950);
+    h.render()["arch-zoom-out"].onPress();
+    a.equal(widthOf(h.render()["arch-board"].image),fastWidth(950,550));
+    h.render()["arch-board"].onPointerUp({x:100,y:100,button:"left"}); // no drag was started
+    a.equal(widthOf(h.render()["arch-board"].image),950);
+  }finally{t.off();}
+});
+test("a locked board pans with the settled bitmap instead of a reduced fast frame",()=>{
+  const h=host(ONE,{width:950,height:600,locked:true});
+  const {g,cam}=frameFor(ONE,950,600),n=g.nodes[0];
+  const sx=cam.x+(n.x+n.w/2)*cam.z,sy=cam.y+(n.y+n.h/2)*cam.z;
+  let k=h.render();
+  k["arch-board"].onPointerDown({x:sx,y:sy,button:"left"});
+  h.render()["arch-board"].onPointerMove({x:sx+20,y:sy+15});
+  k=h.render();
+  a.equal(widthOf(k["arch-board"].image),950);
+});
+test("losing focus during a paused middle-button pan bakes the frame instead of leaving a shifted preview",()=>{
+  const t=fastTask();
+  try{
+    const h=host(ONE,{width:950,height:600});
+    let k=h.render();
+    k["arch-board"].onPointerDown({x:300,y:300,button:"middle"});
+    h.render()["arch-board"].onPointerMove({x:330,y:310});
+    k=h.render();
+    a.ok(k["arch-preview"]);a.equal(k["arch-preview"].pin.left,30);a.equal(k["arch-preview"].pin.top,10);
+    h.blur();
+    k=h.render();
+    a.equal(k["arch-preview"],undefined);
+    a.equal(widthOf(k["arch-board"].image),950);
   }finally{t.off();}
 });
